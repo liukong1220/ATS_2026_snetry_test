@@ -8,6 +8,7 @@
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_auto</buildtool_depend>
 
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>standard_robot_pp_ros2</exec_depend>
@@ -22,6 +23,7 @@
   <exec_depend>ats_sentry_behavior</exec_depend>
   <exec_depend>ats_rm_interfaces</exec_depend>
   <exec_depend>sp_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
 
