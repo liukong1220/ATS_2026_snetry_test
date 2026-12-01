@@ -105,7 +105,7 @@
 | QoS | reliability、durability、depth、late joiner 行为 |
 | ownership | `/rog_map_adapter/planning_snapshot`、TF、`/cmd_vel/autonomy_raw`、`/cmd_vel/selected`、`/motion_control` 与急停均有唯一权威 |
 | fallback | map unready/stale、全 unknown、无路、unsafe 轨迹、MPC 求解失败或硬碰撞门禁均输出确定性零速；恢复后旧执行授权不复活 |
-| map（建图模式） | 全局静态层 `40 × 30 m`、`0.1 m`，原点按 profile 偏置；`12 × 12 m` 仅为计算窗口；出界观测计数记录 |
+| map（建图模式） | 全局静态层 `40 × 30 m`、统一 `0.05 m`（`800 × 600`），原点按 profile 偏置（`rmuc_2027` 支持 `auto` 自动对齐）；`12 × 12 m` 仅为计算窗口；出界观测计数记录 |
 
 ## 5. 修改工作流
 
