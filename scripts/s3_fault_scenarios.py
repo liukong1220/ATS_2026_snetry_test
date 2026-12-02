@@ -330,7 +330,14 @@ def safety_case(case, probe, launch):
         if case == "unsafe":
             from s3_fixture_scene import preload_fixture_model
             preload_fixture_model(probe.scene_model)
-        handle = start_goal(probe)
+            # A box 0.80 m ahead lies inside the perception (~0.3 s) plus braking
+            # envelope, so contact was physically unavoidable, and in open field a
+            # correct planner detours at once.  A short goal whose endpoint is
+            # later covered keeps the box >= 1.2 m ahead and leaves no feasible
+            # replacement, so the sustained-zero gate observes the stop itself.
+            handle = start_goal(probe, *unsafe_short_goal(probe))
+        else:
+            handle = start_goal(probe)
         require(probe, lambda: probe.last_execute is not None and
                 "/cmd_vel/selected" in probe.latest and
                 math.hypot(probe.latest["/cmd_vel/selected"][0].linear.x,
@@ -360,7 +367,7 @@ def safety_case(case, probe, launch):
                 pose = probe.latest["/simulation/ground_truth/odometry"][0].pose.pose
                 velocity = probe.latest["/cmd_vel/selected"][0].linear
                 direction = yaw(pose.orientation) + math.atan2(velocity.y, velocity.x)
-                goal = recorded_fault_goal(probe)
+                goal = unsafe_short_goal(probe)
                 dist_to_goal = math.hypot(goal[0] - pose.position.x, goal[1] - pose.position.y)
                 if dist_to_goal <= 2.5:
                     # Place box directly on the nearby goal so it BOTH invalidates the committed
@@ -443,6 +450,12 @@ def frontend_process(launch_pid, directory):
     (directory / "point-lio-process.json").write_text(json.dumps(
         {"pid": pid, "cmdline": command, "environ": visible, "cwd": cwd}, indent=2) + "\n")
     return matches[0]
+
+
+def unsafe_short_goal(probe, distance=1.95):
+    start = json.loads((probe.directory / "command.json").read_text())["profile"]["start"]
+    heading = float(start[3])
+    return (start[0] + distance * math.cos(heading), start[1] + distance * math.sin(heading), heading)
 
 
 def start_goal(probe, x=None, y=None, heading=None):

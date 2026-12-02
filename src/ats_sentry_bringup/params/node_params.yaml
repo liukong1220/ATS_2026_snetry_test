@@ -263,8 +263,8 @@ point_lio:
     prop_at_freq_of_imu: True
     check_satu: True
     init_map_size: 10
-    # 配合下方 adaptive_downsample_en + max_surf_points=1200：降低前置等距抽稀（8->2）以在窄隧道/斜坡洞口保留纵向特征点，
-    # 同时开阔区域仍由 0.05 m 体素滤波与 1200 点上限兜底实时性。
+    # 配合下方 adaptive_downsample_en + max_surf_points=6000：降低前置等距抽稀（8->2）以在窄隧道/斜坡洞口保留纵向特征点，
+    # 同时开阔区域仍由 0.05 m 体素滤波与 6000 点上限兜底实时性。
     point_filter_num: 2                                 # Options: 4, 3, 2
     space_down_sample: True
     filter_size_surf: 0.05                               # Options: 0.5, 0.3, 0.2, 0.15, 0.1
@@ -301,7 +301,9 @@ point_lio:
       batch_max_dt_sec: 0.0025
       max_iter: 1
       adaptive_downsample_en: true
-      max_surf_points: 2400
+      # 规则 4.1 挡边可见时 RMUC 原始帧最多约 4800 点；2400 上限按时间均匀抽稀会丢掉约 30% 近处特征，
+      # T2 坡道走廊位姿质量下降。此上限只约束 LIO 估计，建图点云另由 publish.scan_max_points 限定。
+      max_surf_points: 6000
       satu_soft_degrade_en: true
       satu_soft_ratio: 0.80
       satu_inflate_scale: 25.0
@@ -322,6 +324,9 @@ point_lio:
 
     publish:
       scan_publish_en: True                             # False: close all the point cloud output
+      # 发布给 ROG/terrain/GICP 的单帧点数上限（按时间均匀抽稀）；保持挡边加入前的建图负载，
+      # 6000 点全部送入建图会使 obs_dyn 障碍可见延迟 p95 超过 250 ms。
+      scan_max_points: 2400
 
     pcd_save:
       pcd_save_en: False
@@ -1332,7 +1337,7 @@ ats_swerve_mpc:
     qp_esdf_corridor_enabled: true
     qp_esdf_corridor_clearance: 0.50
     qp_esdf_reference_margin: 0.015
-    qp_esdf_min_corridor_clearance: 0.3055
+    qp_esdf_min_corridor_clearance: 0.3305
     # 代价权重按 O(1) 尺度统一归一化（与 state/control 权重同比例缩放，最优控制解数学等价），
     # 避免 ||q||_inf 过大放大 OSQP 未缩放对偶残差与 ADMM 迭代次数；ESDF 松弛惩罚高于多步横迹权重，防止高速切凸角擦墙。
     qp_esdf_slack_linear_weight: 12.0

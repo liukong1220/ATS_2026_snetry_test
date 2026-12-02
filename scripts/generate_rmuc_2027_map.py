@@ -49,7 +49,9 @@ import numpy as np
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MESH = REPO_ROOT / "src/sim/ats_mujoco_sim/models/meshes/rmuc_2027.obj"
+# Decimated official field plus the rule-book 4.1 perimeter barrier, written by
+# generate_rmuc_2027_overhangs.py; the barrier keeps the off-field apron unreachable.
+DEFAULT_MESH = REPO_ROOT / "src/sim/ats_mujoco_sim/models/meshes/rmuc_2027.stl"
 DEFAULT_TUNNELS = REPO_ROOT / "src/sim/ats_mujoco_sim/config/tunnels_2027.yaml"
 DEFAULT_PCD = REPO_ROOT / "src/ats_sentry_bringup/pcd/rmuc_2027.pcd"
 DEFAULT_MAP_DIR = REPO_ROOT / "src/ats_sentry_bringup/map"
