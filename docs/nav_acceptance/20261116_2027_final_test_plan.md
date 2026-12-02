@@ -124,16 +124,30 @@ python3 scripts/s3_mujoco_acceptance.py \
 | **Stage B 建图 `no_path`** (`final_nopath_mapless_d170`) | `small_10x10 --mapless --case no_path` | **通过（耗时待压回）** | `passed=True`、`A=True`、有界失败与三路零速通过；但 `stop_wall_s=8.404 s`（受 `isLocalDirectNoPathSealed` 放宽 `lat<=3.50 m` 影响，较改动前 `1.034 s` 变慢，归入 6B-3 压回） |
 | **Stage B 22 点建图巡航 + 重载** (`final_mapping_22pt_d168` / `d169`) | 22 点无先验建图（Phase 1 17 点 + 保存 + Phase 2 5 点）及 `--reload` | **Phase 1、质量与重载通过；Phase 2 未全过** | Phase 1 `17/17` 到达（`210.1 s` sim / `262.9 s` wall `< 420 s`，前 18 点 `contact=0`），保存成功（`6067` 栅格占据格 / `30428` 持久体素），`s3_map_quality`（`tp=4532`、`fp=1535`、位置误差均值/p95=`0.0412/0.0814 m`），`reload` `d169` 通过（`0.0143 m`，`contact=0`，`1/1` `nav_tracking`）；总计 `21/22`（Phase 2 WP 19 因 `tunnel_south_plate_mirror` 内参考失效引发 `known_only=0/1` 振荡超时 `121 s` 且 `6` tick 轮侧触碰；WP 20 在 `y=14.948` 出现 `10` tick 零侵入接缝触碰） |
 
-### 5.3 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
+### 5.3 Wave 6B-3 阶段收尾实测（2026-12-02）
+
+2026-12-02 Wave 6B-3 阶段收尾在保留 RMUC 2027 规则 4.1 围栏挡边与共面顶板资产前提下，合入 Point-LIO `6000/2400` 估计/建图分流、`ats_rog_map` 上沿擦边与跨圈陈旧地面 bin 刷新、`terrain_analysis_ext` 侧壁防污染、`minco_planner` 过期热替换保护与 mapless `no_path` 提速、`ats_goal_manager` 远端障碍冲突替换失败安全制动、`ats_swerve_mpc` `kBrake` 原地回正与旋转搬运锚点优先，并彻底移除未提交阶段误加的自旋向心限速（不新增任何额外限速，保持当前默认速度配置）。以下为最终推送二进制在独立隔离域下的无窗口（`USE_RVIZ=false USE_MUJOCO_VIEWER=false`）实测结果（每轮前后均核验零残留进程）：
+
+| 批次 | 入口与用例 | 结果 | 关键实测指标与边界 |
+| --- | --- | --- | --- |
+| **Stage A B1** (`stageA_b1_d175`) | `rmuc_2027_tunnels --prior rmuc_2027 --route base_to_base --case route` | **通过** | `1/1` 到达，里程 `26.79 m`，末点真值误差 **`0.0196 m`**（停后 `0.0284 m`），真值峰值速度 **`3.607 m/s`**，`footprint_gate=0`，`nav_tracking=1/1`，**`contact=0`（`passed`）**，`qp_diag/fail=0`；日志暴露 `【控制饱和】=12`、`max_abs_lateral_error=0.193 m`（归因于 MPC 自旋 ZOH 偏置与轮加速度/可行域约束，转入 6B-4） |
+| **Stage B 建图 `no_path`** (`mapless_nopath_d176`) | `small_10x10 --mapless --case no_path` | **通过** | `passed=True`、`A=True`，**`stop_wall_s=2.242 s`**（较 6B-2 的 `8.404 s` 显著压回；注：`small_10x10` 合成地板名 `s3_floor` 未纳入 `rmuc_2027` 地面白名单） |
+| **Stage B 障碍延迟与动态保存** (`stageB_obs_dyn_d177`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic` | **路由与延迟通过；`dynamic_save` 未过** | 路由 `3/3`（`7.55 m`、`0.0126 m`、`3/3` `nav_tracking`、`contact=0`），障碍可见延迟 **`p50=194.5 / p95=224.5 (< 250 ms) / max=324.0 ms`** 通过；`dynamic_save` 报 `cloud_obstacle_points=0`、`pgm_obstacle_cells=1` 单格残留（转入 6B-4） |
+| **中间态参考（非终态二进制）** (`v12_mapping_22pt_d171`) | 22 点无先验建图巡航（移除自旋限速前） | **参考：`22/22` 到达，Phase 2 接触与隧道重封未过** | 首次 `22/22` 全部到达（`err=0.002–0.022 m`，Phase 1 `17/17`、`201.98 s`、`contact=0`），但 Phase 2 `WP20/WP21` 出现 `57` tick 轮侧触碰（`chassis=0`）且 `North_tunnel`/`South_tunnel` 二次经过被跨圈 Z 漂移标记占据条带（`0.050/0.112 m`）；未在终态二进制复验 |
+
+### 5.4 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
 
 跨 `stageA_T1_d205`、`stageA_B1_d208`、`stageA_V1_d207`、`stageB_rmuc2027_save_d215` 实测：`APE RMSE = 0.0202–0.0784 m`，`APE p95 = 0.0288–0.1732 m`，`RPE-1m = 0.0088–0.0718 m`，`Spin p95 = 0.0294–0.1068 m`，`LIO p95 = 6.32–7.05 ms`。
 
-### 5.4 未通过与未验证总界
+### 5.5 未通过与未验证总界
 
-- **未通过（归入下一轮 Wave 6B-3）**：
-  1. Stage A 5 cm `T2`（`10` tick 零侵入接缝）与 `T3`（`47` tick，`tunnel_B` 侧偏 + `south_plate_mirror` 接缝）稳定零接触复验（合并恢复 `d161` `42/42` 零接触与 22 点收紧参数）；
-  2. Stage A 3 项独立故障：`no_path`（5 cm 搜索跨快照被覆盖为 `FAILURE_SNAPSHOT_CHANGED`）、`unsafe`（快投影 `0.58 s` 绕行打断 `0.40 s` 持续零速窗与 `0.80 m` 擦箱）、`point_lio_restart`（中途重启 `pointlio_mapping` 后 30 s 无里程计输出）；
-  3. Stage B 22 点建图巡航 Phase 2（WP 19 `known_only` 振荡与 WP 20 接缝 `10` tick）及 `small_10x10 --mapless --case no_path` 停车耗时压回 `~1 s`；
-  4. 完整 64 点 S3 `A–K`。
-- **未验证**：`5 m/s` 高速段与高速换轨（当前 5 cm 终态二进制 B1/V1 真值峰值已达 `3.561 / 3.148 m/s`，`5 m/s` 上限未触发）、开窗 RViz/MuJoCo 视觉画面（桌面锁屏未带窗口）、P3 行为树全链集成及实车硬件（含 H2/H3 钻洞）。
+- **未通过 / 已定位核心缺陷（归入下一轮 Wave 6B-4）**：
+  1. **MPC 旋转系 ZOH 相位偏置**：`TrajectoryTracker::sampleReference` 用步首偏航转换前馈、`Se2Model::dynamicsWithLag` 在 `step=0` 仍按 `dt=0.13 s` 积分（与 `50 Hz / 0.02 s` 控制周期失配），导致自旋平移期间恒定航向偏置（`3 rad/s` 偏 `9.45°`，`5 rad/s` 偏 `15.76°`）与大横偏/`slack=0.350`；
+  2. **四舵轮底盘加速度与单轮滚速加速度混用**：`max_wheel_acceleration=2.0`、`isPersistentlyViable()` 与有限界 `±π` 舵角在高速小陀螺平移时造成人为饱和与跟踪畸变（待用户回填实车真实极限参数后一并解耦校准）；
+  3. **Stage B `dynamic_save` 单格残留**：终态二进制 `stageB_obs_dyn_d177` 出现 `cloud_obstacle_points=0` 但 `pgm_obstacle_cells=1`；
+  4. **22 点建图 Phase 2 跨圈 Z 漂移隧道重访封堵与轮侧触碰**：二次经过北/南隧道时 2D 层出现跨圈占据条带并引发 `WP18` 路径翻摆及 `WP20/WP21` 轮侧擦墙；
+  5. **完整 64 点 S3 `A–K`**。
+- **终态二进制未复验 / 未验证**：
+  - 本次移除自旋向心限速后的终态二进制尚未全量复验 Stage A `B2/V1/T1/T2/T3` + 5 项独立故障（含 `no_path`）及 Stage B `B1_mapless/--reload/22pt`；
+  - 高速 `5 m/s` + `5 rad/s` 小陀螺 + `3 m/s²` 加速度实测与高速换轨（待实车动力学参数回填）、开窗 RViz/MuJoCo 视觉画面（桌面锁屏未带窗口）、P3 行为树全链集成及实车硬件（含 H2/H3 钻洞）。
 - 历史基线保留原则：2025 场景 `q2`、早期 2027 `south` 漂移与未复验的历史兼容项不因场景切换或局部通过自动标为已修复。
