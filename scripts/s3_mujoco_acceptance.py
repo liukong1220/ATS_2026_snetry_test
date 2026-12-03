@@ -255,14 +255,18 @@ def make_test_scene(source, target, size, test_obstacle=False, test_barrier=Fals
     return boxes
 
 
-def prepare_scene(profile, directory, fixture=False, barrier=False):
+def prepare_scene(profile, directory, fixture=False, barrier=False, chassis_type="swerve"):
     """Keep full-field geometry intact; only explicit small profiles replace it."""
     extra = []
-    source = SIM / "models" / profile["launch"].replace("_mujoco.launch.py", "_swerve.xml")
+    suffix = "_omni.xml" if chassis_type == "omni_x" else "_swerve.xml"
+    source = SIM / "models" / profile["launch"].replace("_mujoco.launch.py", suffix)
+    if not source.exists():
+        source = SIM / "models" / profile["launch"].replace("_mujoco.launch.py", "_swerve.xml")
     scene = source
     if "generated_size" in profile:
         scene = directory / "scene.xml"
-        truth = make_test_scene(SIM / "models/rmuc_2027_swerve.xml", scene,
+        base_xml = SIM / ("models/rmuc_2027_omni.xml" if chassis_type == "omni_x" else "models/rmuc_2027_swerve.xml")
+        truth = make_test_scene(base_xml, scene,
                                 profile["generated_size"], test_obstacle=fixture,
                                 test_barrier=barrier)
         (directory / "truth_walls.json").write_text(json.dumps(truth) + "\n")
@@ -775,11 +779,17 @@ def run(args):
     if fixture_case:
         parameters["minco_planner"]["ros__parameters"]["map_commit_trace_enabled"] = True
         parameters["ats_rog_map"]["ros__parameters"]["map_update_trace_enabled"] = True
-    extra, scene = prepare_scene(profile, directory, fixture=fixture_case, barrier=args.case == "no_path")
+    chassis_type = getattr(args, "chassis_type", "swerve")
+    for item in args.launch_arg:
+        if item.startswith("chassis_type:="):
+            chassis_type = item.split(":=", 1)[1].strip().lower()
+    extra, scene = prepare_scene(profile, directory, fixture=fixture_case,
+                                 barrier=args.case == "no_path", chassis_type=chassis_type)
     parameter_path = directory / "params.yaml"
     parameter_path.write_text(yaml.safe_dump(parameters, sort_keys=False))
     start = profile["start"]
     command = ["ros2", "launch", "ats_mujoco_sim", profile["launch"],
+               f"chassis_type:={chassis_type}",
                "localization_source:=lio", f"slam:={'false' if map_prefix else 'true'}",
                "use_identified_odometry:=true", "planning_grid_owner:=rog_map",
                "use_viewer:=false", "show_viewer:=false", "use_rviz:=false",
@@ -968,18 +978,16 @@ def main():
     parser.add_argument("--waypoint-control-tolerance-m", type=float, default=0.0,
                         help="explicit intermediate control/admission radius, 0 uses server defaults; "
                              "final/reload goals always use defaults; independent truth gates unchanged")
-    parser.add_argument("--latency-p95-limit-ms", type=float, default=250.0,
-                        help="obstacle visibility p95 limit (150 reproduces the old gate)")
+    parser.add_argument("--latency-p95-limit-ms", type=float, default=250.0, help="obstacle visibility p95 limit")
     parser.add_argument("--startup-timeout", type=float, default=180.0)
+    parser.add_argument("--chassis-type", choices=("swerve", "omni_x"), default="swerve", help="chassis profile")
     parser.add_argument("--launch-arg", action="append", default=[])
     args = parser.parse_args()
     if args.post_route_case and (args.case != "route" or args.reload or args.prior):
         parser.error("post-route fixtures require a mapping route")
     # Simulation defaults to prior-map mode on the 2027 map; mapping-only cases stay mapless.
-    if (args.case == "route" and not args.post_route_case and not args.mapless and
-            not args.reload and not args.prior and
-            load_profile(SIM / "config/s3_mapping_routes.yaml", args.profile,
-                         args.route)["launch"] == "rmuc_2027_mujoco.launch.py"):
+    if (args.case == "route" and not args.post_route_case and not args.mapless and not args.reload and not args.prior
+            and load_profile(SIM / "config/s3_mapping_routes.yaml", args.profile, args.route)["launch"] == "rmuc_2027_mujoco.launch.py"):
         args.prior = str(ROOT / "src/ats_sentry_bringup/map/rmuc_2027")
     domain = int(os.environ.get("ROS_DOMAIN_ID", "-1"))
     if domain < 0 or domain > 232 or domain == 77:

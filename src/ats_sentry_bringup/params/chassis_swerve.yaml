@@ -1,0 +1,9 @@
+# 默认四舵轮哨兵（chassis_type:=swerve，导电滑环无限连续旋转）占位覆写层。
+# 全部正式四舵轮参数均位于唯一默认源 node_params.yaml，本文件仅锁定默认构型标识，零额外覆写。
+minco_planner:
+  ros__parameters:
+    chassis_type: "swerve"
+
+ats_swerve_mpc:
+  ros__parameters:
+    chassis_type: "swerve"

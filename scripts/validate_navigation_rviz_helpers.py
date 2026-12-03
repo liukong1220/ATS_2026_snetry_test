@@ -421,7 +421,7 @@ def assert_shared_profile_contract(workspace, base):
         planner = current["minco_planner"]
         assert planner["jps_safe_distance"] == 0.36
         assert planner["yaw_tunnel_enabled"] and planner["spin_enabled"]
-        assert planner["reference_speed"] == planner["max_velocity"] == 5.0
+        assert planner["reference_speed"] == planner["max_velocity"] == 3.0
         assert planner["yaw_rate_limit"] == 3.0 and planner["yaw_acceleration_limit"] == 2.0
         assert planner["lidar_frame"] == current["ats_rog_map"]["sensor_frame"] == "front_mid360"
         assert current["terrain_analysis_ext"]["traversabilityOverheadHeight"] == 0.249
@@ -438,10 +438,37 @@ def assert_shared_profile_contract(workspace, base):
         assert current["small_gicp_relocalization"]["global_leaf_size"] == 0.05
         assert current["small_gicp_relocalization"]["registered_leaf_size"] == 0.05
         assert current["point_lio"]["filter_size_surf"] == 0.05
+    # Swerve (default): M3508 (9006 rpm, 13.3:1, R=0.0425 m -> 3.014 m/s -> floor 3.0 m/s),
+    # GM6020 (132 rpm, 1:1 -> 13.82 rad/s -> floor 13.0 rad/s).
     mpc = current["ats_swerve_mpc"]
-    assert mpc["max_vx"] == mpc["max_vy"] == mpc["max_wheel_speed"] == 5.0
-    assert mpc["horizon"] * mpc["dt"] >= 5.0 / min(mpc["max_ax"], mpc["max_ay"])
-    inferred = 2 * math.pi * mpc["wheel_radius"] * mpc["motor_max_rpm"] / (
+    assert mpc["chassis_type"] == "swerve"
+    assert mpc["max_vx"] == mpc["max_vy"] == mpc["max_wheel_speed"] == 3.0
+    assert mpc["horizon"] * mpc["dt"] >= mpc["max_wheel_speed"] / min(mpc["max_ax"], mpc["max_ay"])
+    inferred_swerve = 2 * math.pi * mpc["wheel_radius"] * mpc["motor_max_rpm"] / (
         60 * mpc["drive_gear_ratio"] * mpc["actuator_redundancy"])
-    assert math.isclose(inferred, mpc["max_wheel_speed"], abs_tol=1e-8)
-    assert current["chassis_vel_transform"]["max_linear_speed"] == 5.0
+    assert math.floor(inferred_swerve) == mpc["max_wheel_speed"]
+    inferred_steer = 2 * math.pi * mpc["steer_max_rpm"] / (
+        60 * mpc["steer_gear_ratio"] * mpc["actuator_redundancy"])
+    assert math.floor(inferred_steer) == mpc["max_steer_rate"]
+    assert current["chassis_vel_transform"]["max_linear_speed"] == 3.0
+
+    # Omni-X overlay (chassis_omni_x.yaml): M3508 (9006 rpm, 268:17, R=0.0755 m -> 4.517 m/s -> floor 4.0 m/s),
+    # octagon 0.584 x 0.584 m, no steering motor (max_steer_rate == 0.0).
+    omni_overlay = load_yaml(workspace / "src/ats_sentry_bringup/params/chassis_omni_x.yaml")
+    omni = {name: dict(value.get("ros__parameters", {})) for name, value in base.items()}
+    for name, value in omni_overlay.items():
+        omni.setdefault(name, {}).update(value.get("ros__parameters", {}))
+    for name in ("ats_rog_map_adapter", "minco_planner", "ats_goal_manager", "ats_swerve_mpc"):
+        assert omni[name]["footprint_length"] == 0.584
+        assert omni[name]["footprint_width"] == 0.584
+        assert omni[name]["footprint_safety_margin"] == 0.02
+    omni_mpc = omni["ats_swerve_mpc"]
+    omni_planner = omni["minco_planner"]
+    assert omni_mpc["chassis_type"] == omni_planner["chassis_type"] == "omni_x"
+    assert omni_planner["reference_speed"] == omni_planner["max_velocity"] == 4.0
+    assert omni_mpc["max_vx"] == omni_mpc["max_vy"] == omni_mpc["max_wheel_speed"] == 4.0
+    assert omni_mpc["max_steer_rate"] == 0.0
+    assert omni["chassis_vel_transform"]["max_linear_speed"] == 4.0
+    inferred_omni = 2 * math.pi * omni_mpc["wheel_radius"] * omni_mpc["motor_max_rpm"] / (
+        60 * omni_mpc["drive_gear_ratio"] * omni_mpc["actuator_redundancy"])
+    assert math.floor(inferred_omni) == omni_mpc["max_wheel_speed"]

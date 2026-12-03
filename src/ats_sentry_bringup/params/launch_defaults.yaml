@@ -3,6 +3,7 @@
 
 common:
   robot_name: "ats_sentry_robot"
+  chassis_type: "swerve"
   world: "rmuc_2027"
   namespace: ""
   use_sim_time: "False"
@@ -45,6 +46,16 @@ lidar_extrinsics:
     pitch: "0.0"
     yaw: "-2.8099800957108707"
     base_ground_offset: "0.15"
+    base_footprint_ground_offset: "0.0"
+  # 45° X 型四全向轮单 yaw 云台右侧 45° 外倾单 Mid360（STL 实测：x=-0.026, y=-0.148, 离地 0.212 m, base_link 离地 0.18 m）。
+  omni_x_gimbal:
+    x: "-0.026"
+    y: "-0.148"
+    z: "0.032"
+    roll: "0.7853981633974483"
+    pitch: "0.0"
+    yaw: "0.0"
+    base_ground_offset: "0.18"
     base_footprint_ground_offset: "0.0"
 
 profiles:

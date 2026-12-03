@@ -29,9 +29,12 @@ def generate_launch_description():
     defaults, extrinsics = _load_launch_defaults(bringup_dir, "bringup")
     ext_chassis = extrinsics.get("chassis", {})
     ext_gimbal = extrinsics.get("gimbal", {})
+    ext_omni_gimbal = extrinsics.get("omni_x_gimbal", ext_gimbal)
     serial_bringup_dir = get_package_share_directory("standard_robot_pp_ros2")
     navigation_bringup_dir = get_package_share_directory("ats_nav_bringup")
     robot_name = LaunchConfiguration("robot_name")
+    chassis_type = LaunchConfiguration("chassis_type")
+    chassis_params_file = LaunchConfiguration("chassis_params_file")
     world = LaunchConfiguration("world")
     map_yaml_file = LaunchConfiguration("map")
     prior_pcd_file = LaunchConfiguration("prior_pcd_file")
@@ -78,6 +81,20 @@ def generate_launch_description():
     declarations = [
         DeclareLaunchArgument("use_identified_odometry", default_value=defaults["use_identified_odometry"]),
         DeclareLaunchArgument("robot_name", default_value=defaults["robot_name"]),
+        DeclareLaunchArgument(
+            "chassis_type",
+            default_value=defaults["chassis_type"],
+            description="Chassis kinematics profile: 'swerve' (default) or 'omni_x'.",
+        ),
+        DeclareLaunchArgument(
+            "chassis_params_file",
+            default_value=[
+                TextSubstitution(text=os.path.join(bringup_dir, "params", "chassis_")),
+                chassis_type,
+                TextSubstitution(text=".yaml"),
+            ],
+            description="Lightweight per-chassis parameter overlay layered over node_params.yaml.",
+        ),
         DeclareLaunchArgument("world", default_value=defaults["world"]),
         DeclareLaunchArgument(
             "map",
@@ -158,37 +175,49 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "lidar_static_tf_x",
             default_value=PythonExpression([
-                f"'{ext_gimbal['x']}' if '", lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['x']}'"
+                f"'{ext_omni_gimbal['x']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
+                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['x']}' if '",
+                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['x']}')"
             ]),
         ),
         DeclareLaunchArgument(
             "lidar_static_tf_y",
             default_value=PythonExpression([
-                f"'{ext_gimbal['y']}' if '", lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['y']}'"
+                f"'{ext_omni_gimbal['y']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
+                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['y']}' if '",
+                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['y']}')"
             ]),
         ),
         DeclareLaunchArgument(
             "lidar_static_tf_z",
             default_value=PythonExpression([
-                f"'{ext_gimbal['z']}' if '", lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['z']}'"
+                f"'{ext_omni_gimbal['z']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
+                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['z']}' if '",
+                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['z']}')"
             ]),
         ),
         DeclareLaunchArgument(
             "lidar_static_tf_roll",
             default_value=PythonExpression([
-                f"'{ext_gimbal['roll']}' if '", lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['roll']}'"
+                f"'{ext_omni_gimbal['roll']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
+                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['roll']}' if '",
+                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['roll']}')"
             ]),
         ),
         DeclareLaunchArgument(
             "lidar_static_tf_pitch",
             default_value=PythonExpression([
-                f"'{ext_gimbal['pitch']}' if '", lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['pitch']}'"
+                f"'{ext_omni_gimbal['pitch']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
+                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['pitch']}' if '",
+                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['pitch']}')"
             ]),
         ),
         DeclareLaunchArgument(
             "lidar_static_tf_yaw",
             default_value=PythonExpression([
-                f"'{ext_gimbal['yaw']}' if '", lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['yaw']}'"
+                f"'{ext_omni_gimbal['yaw']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
+                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['yaw']}' if '",
+                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['yaw']}')"
             ]),
         ),
         DeclareLaunchArgument("use_respawn", default_value=defaults["use_respawn"]),
@@ -236,8 +265,10 @@ def generate_launch_description():
         PythonExpression([
             f"{ext_gimbal['base_footprint_ground_offset']} if ('", lidar_mount_mode,
             "'.lower() == 'gimbal' and '", gimbal_use_base_footprint_odom,
-            f"'.lower() == 'true') else ({ext_gimbal['base_ground_offset']} if '",
-            lidar_mount_mode, f"'.lower() == 'gimbal' else {ext_chassis['base_ground_offset']})",
+            f"'.lower() == 'true') else ({ext_omni_gimbal['base_ground_offset']} if ('",
+            lidar_mount_mode, "'.lower() == 'gimbal' and '", chassis_type,
+            f"'.lower() == 'omni_x') else ({ext_gimbal['base_ground_offset']} if '",
+            lidar_mount_mode, f"'.lower() == 'gimbal' else {ext_chassis['base_ground_offset']}))",
         ]),
         value_type=float,
     )
@@ -248,7 +279,7 @@ def generate_launch_description():
     rog_map = Node(
         package="ats_rog_map", executable="ats_rog_map_node", namespace=namespace,
         output="screen", respawn=use_respawn, respawn_delay=2.0,
-        parameters=[params_file, {
+        parameters=[params_file, chassis_params_file, {
             "use_sim_time": use_sim_time,
             "base_frame": active_nav_frame,
             "robot_frame": active_nav_frame,
@@ -267,6 +298,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(os.path.join(navigation_bringup_dir, "launch", "rm_navigation_reality_launch.py")),
         launch_arguments={
             "assets_dir": bringup_dir,
+            "chassis_type": chassis_type, "chassis_params_file": chassis_params_file,
             "world": world, "map": map_yaml_file, "prior_pcd_file": prior_pcd_file,
             "namespace": namespace, "use_sim_time": use_sim_time, "params_file": params_file,
             "use_robot_state_pub": use_robot_state_pub, "use_rviz": "False",

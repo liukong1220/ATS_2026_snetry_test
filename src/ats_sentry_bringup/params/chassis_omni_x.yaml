@@ -1,0 +1,80 @@
+# 45° X 型四全向轮哨兵（chassis_type:=omni_x）轻量化车型参数覆写层。
+# 叠在唯一正式默认配置 node_params.yaml（swerve）之上，仅覆盖车型几何、单轮运动学与车高门参数；
+# 不复制通用导航参数，保证 swerve 默认链路零退化。
+# 机械基线：正八边形 0.584 x 0.584 m（外接半径 0.3354 m），151 mm 13 滚子全向轮（R=0.0755 m），
+# 轮心 (±0.1926, ±0.1901) m（分布圆半径 R_omni=0.2706 m），M3508 驱动减速比 268:17（15.7647:1），
+# 额定 9006 rpm / 空载 9256 rpm 对应单轮最大线速 4.517~4.642 m/s，向下取整为默认上限 4.0 m/s；
+# 整备质量 20 kg，折叠过洞顶高 <= 0.242 m。
+
+chassis_vel_transform:
+  ros__parameters:
+    max_linear_speed: 4.0
+
+ats_rog_map:
+  ros__parameters:
+    # 折叠悬挂实测高度 0.242 m + 0.007 m 顶余量 = 0.249 m < RMUC 2027 tunnel_B 净高 0.250 m。
+    odom_layer.robot_height: 0.242
+    odom_layer.top_margin: 0.007
+
+ats_rog_map_adapter:
+  ros__parameters:
+    footprint_length: 0.584
+    footprint_width: 0.584
+    footprint_safety_margin: 0.02
+    # 右侧 45° 倾斜雷达 + self_filter_radius(0.45 m) 在无先验起步时于车身周边留出未知盲区，
+    # 0.5*0.584 + 0.18 = 0.472 m 衔接 0.45 m 自滤圈（含视线遮挡保护，绝不清除占据障碍）。
+    robot_unknown_clear_margin: 0.18
+
+minco_planner:
+  ros__parameters:
+    chassis_type: "omni_x"
+    footprint_length: 0.584
+    footprint_width: 0.584
+    footprint_safety_margin: 0.02
+    jps_safe_distance: 0.36
+    # 相对 swerve (0.581x0.571) 外接半径大 ~10 mm，对应放宽 10~15 mm 避障/足迹优化裕度，避免 90° 拐角擦边。
+    esdf_obstacle_clearance: 0.465
+    esdf_obstacle_trigger_clearance: 0.42
+    esdf_obstacle_target_clearance: 0.465
+    guide_smoothing_min_clearance: 0.455
+    esdf_footprint_clearance: 0.095
+    esdf_footprint_trigger_clearance: 0.092
+    esdf_footprint_target_clearance: 0.095
+    # M3508（9006 rpm 额定, 268:17, R=0.0755 m -> 4.517 m/s）向下取整为 4.0 m/s。
+    reference_speed: 4.0
+    max_velocity: 4.0
+    # 相对 4.0 m/s 单轮上限预留 0.20 m/s 闭环跟踪余量。
+    wheel_speed_time_scaling_limit: 3.80
+    wheel_speed_time_scaling_offset_x: 0.1926
+    wheel_speed_time_scaling_offset_y: 0.1901
+    # 单右侧 45° 雷达无先验起步时先沿初始航向平移出已知口袋再旋转对准视野。
+    yaw_narrow_start_hold_length: 0.45
+
+ats_goal_manager:
+  ros__parameters:
+    footprint_length: 0.584
+    footprint_width: 0.584
+    footprint_safety_margin: 0.02
+
+ats_swerve_mpc:
+  ros__parameters:
+    chassis_type: "omni_x"
+    footprint_length: 0.584
+    footprint_width: 0.584
+    footprint_safety_margin: 0.02
+    qp_esdf_min_corridor_clearance: 0.340
+    max_vx: 4.0
+    max_vy: 4.0
+    wheel_base_x: 0.1926
+    wheel_base_y: 0.1901
+    wheel_radius: 0.0755
+    drive_gear_ratio: 15.764705882352942
+    steer_gear_ratio: 1.0
+    # M3508 额定转速 9006 rpm，减速比 268:17 -> 571.28 rpm = 59.82 rad/s -> 单轮线速 4.517 m/s，向下取整 4.0 m/s。
+    motor_max_rpm: 9006.0
+    steer_max_rpm: 0.0
+    actuator_redundancy: 1.0
+    max_wheel_speed: 4.0
+    # 单轮线加速度与底盘质心加速度（max_ax/ay=2.0）解耦，覆盖小陀螺平移周期滚速调制。
+    max_wheel_acceleration: 16.0
+    max_steer_rate: 0.0

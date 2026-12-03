@@ -462,9 +462,9 @@ chassis_vel_transform:
     # 出口节点只做坐标转换和保护，禁止任何放大：增益恒为 1.0。
     linear_gain: 1.0
     angular_gain: 1.0
-    # 2026-11-16 用户指定暂按5 m/s贯通速度链；8–10 m/s能力待实测，不采用旧450 rpm推定。
-    # 与MPC/单轮5 m/s上限一致；加速度、坐标变换和失效零速保护保持。
-    max_linear_speed: 5.0
+    # 按 M3508（9006 rpm 额定, 13.3:1, R=0.0425 m -> 3.014 m/s）向下取整为 3.0 m/s；
+    # 45° 全向轮（omni_x）由 chassis_omni_x.yaml 覆写为 4.0 m/s（M3508 268:17, R=0.0755 m -> 4.517 m/s 向下取整）。
+    max_linear_speed: 3.0
     max_linear_accel: 2.0
     max_angular_speed: 3.0
     max_angular_accel: 2.0
@@ -988,11 +988,12 @@ minco_planner:
     # 优先净空绕路比上限：绕行长度超过最短路 1.5 倍时放弃抬高净空，直接走窄通道。
     clearance_detour_ratio: 1.5
     publish_unsafe_trajectory: false
-    # 用户暂定5 m/s，加速度与 MPC / 底盘执行器统一为 2.0 m/s²，消除前馈加速度过冲。
-    reference_speed: 5.0
+    # 舵轮默认按 M3508（9006 rpm 额定, 13.3:1, R=0.0425 m -> 3.014 m/s）向下取整为 3.0 m/s；
+    # 加速度与 MPC / 底盘执行器统一为 2.0 m/s²，消除前馈加速度过冲。
+    reference_speed: 3.0
     min_segment_time: 0.05
     sample_spacing: 0.12
-    max_velocity: 5.0
+    max_velocity: 3.0
     max_acceleration: 2.0
     max_jerk: 12.0
     max_lateral_acceleration: 2.0
@@ -1086,6 +1087,9 @@ minco_planner:
     yaw_open_area_mode: minimal_rotation
     yaw_narrow_start_hold_length: 0.3
     # 上游与后置同源 C1 净空速度曲线 + 曲率感知窄弯限速：既保持高速顺滑又保护窄口拐角。
+    wheel_speed_time_scaling_limit: 2.85
+    wheel_speed_time_scaling_offset_x: 0.270
+    wheel_speed_time_scaling_offset_y: 0.270
     wheel_speed_time_scaling_change_rate: 1.0
     narrow_turn_speed_limit: 1.2
     narrow_turn_clearance: 0.55
@@ -1125,6 +1129,7 @@ minco_planner:
     sidestep_max_tries: 8
     sidestep_accept_clearance_m: 0.08
     sidestep_min_improvement_m: 0.03
+    chassis_type: "swerve"
     footprint_length: 0.581
     footprint_width: 0.571
     footprint_safety_margin: 0.02
@@ -1372,8 +1377,8 @@ ats_swerve_mpc:
     control_delta_weight: [0.040, 0.040, 0.060]
     actuator_lag_tau_sec: 0.025
     actuator_delay_sec: 0.010
-    max_vx: 5.0
-    max_vy: 5.0
+    max_vx: 3.0
+    max_vy: 3.0
     max_wz: 3.0
     max_ax: 2.0
     max_ay: 2.0
@@ -1381,16 +1386,19 @@ ats_swerve_mpc:
     max_awz: 2.0
     wheel_base_x: 0.270
     wheel_base_y: 0.270
+    chassis_type: "swerve"
     wheel_radius: 0.0425
-    drive_gear_ratio: 1.0
+    drive_gear_ratio: 13.3
     steer_gear_ratio: 1.0
-    # 与显式5 m/s轮速一致的暂定等效转速，非电机实测铭牌值。
-    motor_max_rpm: 1348.1359885
-    steer_max_rpm: 120.0
-    actuator_redundancy: 1.2
-    max_wheel_speed: 5.0
-    max_wheel_acceleration: 2.0
-    max_steer_rate: 10.4719755
+    # 实车舵轮电机包络：轮电机 M3508（额定 9006 rpm / 空载 9256 rpm, 13.3:1, R=0.0425 m -> 3.014~3.097 m/s）向下取整 3.0 m/s；
+    # 舵电机 GM6020（额定 132 rpm / 空载 320 rpm, 1:1 导电滑环连续旋转 -> 13.82 rad/s）向下取整 13.0 rad/s。
+    motor_max_rpm: 9006.0
+    steer_max_rpm: 132.0
+    actuator_redundancy: 1.0
+    max_wheel_speed: 3.0
+    # 单轮滚速加速度与底盘质心加速度（max_ax/ay=2.0）解耦，覆盖小陀螺平移下的单轮周期速度调制。
+    max_wheel_acceleration: 16.0
+    max_steer_rate: 13.0
     clamp_bisection_iterations: 20
     warm_start_blend_ratio: 0.5
     terminal_stop_speed_threshold: 0.05

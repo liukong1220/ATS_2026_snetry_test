@@ -33,6 +33,7 @@ def generate_launch_description():
     bringup_dir = get_package_share_directory("ats_sentry_bringup")
     defaults = _load_real_robot_defaults(bringup_dir)
     world = LaunchConfiguration("world")
+    chassis_type = LaunchConfiguration("chassis_type")
     prior_pcd_file = LaunchConfiguration("prior_pcd_file")
     namespace = LaunchConfiguration("namespace")
     params_file = LaunchConfiguration("params_file")
@@ -50,6 +51,11 @@ def generate_launch_description():
 
     declarations = [
         DeclareLaunchArgument("world", default_value=defaults["world"]),
+        DeclareLaunchArgument(
+            "chassis_type",
+            default_value=defaults["chassis_type"],
+            description="Chassis kinematics profile: 'swerve' (4-wheel slip-ring swerve, default) or 'omni_x' (45-deg X 4-omni-wheel).",
+        ),
         DeclareLaunchArgument(
             "prior_pcd_file",
             default_value=[TextSubstitution(text=os.path.join(bringup_dir, "pcd", "")), world, TextSubstitution(text=".pcd")],
@@ -95,6 +101,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(os.path.join(bringup_dir, "launch", "bringup.launch.py")),
         launch_arguments={
             "world": world,
+            "chassis_type": chassis_type,
             "prior_pcd_file": prior_pcd_file,
             "namespace": namespace,
             "params_file": params_file,
