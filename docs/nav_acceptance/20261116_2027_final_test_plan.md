@@ -135,19 +135,25 @@ python3 scripts/s3_mujoco_acceptance.py \
 | **Stage B 障碍延迟与动态保存** (`stageB_obs_dyn_d177`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic` | **路由与延迟通过；`dynamic_save` 未过** | 路由 `3/3`（`7.55 m`、`0.0126 m`、`3/3` `nav_tracking`、`contact=0`），障碍可见延迟 **`p50=194.5 / p95=224.5 (< 250 ms) / max=324.0 ms`** 通过；`dynamic_save` 报 `cloud_obstacle_points=0`、`pgm_obstacle_cells=1` 单格残留（转入 6B-4） |
 | **中间态参考（非终态二进制）** (`v12_mapping_22pt_d171`) | 22 点无先验建图巡航（移除自旋限速前） | **参考：`22/22` 到达，Phase 2 接触与隧道重封未过** | 首次 `22/22` 全部到达（`err=0.002–0.022 m`，Phase 1 `17/17`、`201.98 s`、`contact=0`），但 Phase 2 `WP20/WP21` 出现 `57` tick 轮侧触碰（`chassis=0`）且 `North_tunnel`/`South_tunnel` 二次经过被跨圈 Z 漂移标记占据条带（`0.050/0.112 m`）；未在终态二进制复验 |
 
-### 5.4 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
+### 5.4 Wave 6B-4 阶段一收尾实测（2026-12-03）
+
+2026-12-03 完成单主干双车型支持（`chassis_type:=swerve|omni_x`，默认 `swerve` 零退化，新增 `chassis_omni_x.yaml`/`chassis_swerve.yaml` 轻量化覆写与 `rmuc_2027_omni.xml` 16 滚子错位胶囊 + 10 mm 独立悬挂模型）、按电机额定转速向下取整标定默认速度上限（`swerve`: `3.0 m/s` + 舵角 `13.0 rad/s` + 导电滑环连续旋转；`omni_x`: `4.0 m/s`）、MPC 旋转系 ZOH 步长/中点偏航相位修复与轮加速度解耦（`max_wheel_acceleration=16.0`，移除 `isPersistentlyViable()`）、`localization_fusion` 冷启动亚阈值校准与机器人位姿死区、`ats_rog_map` `dynamic_save` 前后去孤点与 `ground_column` 跨圈 Z 漂移/顶棚残影清理、`minco_planner` `narrow_start_hold` 与 `omni_x` 无先验 `robot_unknown_clear_margin=0.18`。本阶段应用户要求先收尾提交，由新对话继续纠正与补齐全链路小陀螺后做终态全量验收：
+
+| 批次 | 入口与用例 | 结果 | 关键实测指标与边界 |
+| --- | --- | --- | --- |
+| **Stage A B1 (`omni_x`)** (`omni_stageA_b1_d185`) | `rmuc_2027_tunnels --prior rmuc_2027 --route base_to_base --case route --chassis-type omni_x` | **通过（`minco_planner` 末次 `narrow_start_hold` 微调前）** | `1/1` 到达，里程 `27.04 m`，`sim_s=28.125 s`，末点真值误差 **`0.0106 m`**，峰值 **`3.404 m/s`**，`max_abs_lateral_error=0.0565 m`，`q1=yes`/`q2=no`，**`contact=0`（`passed`）**，`qp_diag=0`，`sat_warn=0`；日志暴露隧道内重规划跳过后段 `applySpinYaw` 致出洞后 10 m 零自旋 |
+| **Stage A B1 (`swerve`)** (`swerve_stageA_b1_d187`) | `rmuc_2027_tunnels --prior rmuc_2027 --route base_to_base --case route --chassis-type swerve` | **通过（`minco_planner` 末次 `narrow_start_hold` 微调前）** | `1/1` 到达，里程 `27.04 m`，`sim_s=36.39 s`，末点真值误差 **`0.0061 m`**（停后 `0.0144 m`），峰值 `2.676 m/s`，`max_abs_lateral_error=0.1615 m`（较 6B-3 `0.193 m` 下降），`q1=yes`/`q2=no`，**`contact=0`（`passed`）**，`qp_diag=0`，`sat_warn=7` |
+| **Stage B mapless 起步验证 (`omni_x`)** (`omni_stageB_obs_dyn_d191`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic --chassis-type omni_x` | **首目标通过；Goal 2 进行中 300 s 超时中止（未完成全用例）** | 终态二进制验证 `robot_unknown_clear_margin=0.18` 修复右侧 45° 雷达 mapless 起步：Goal 1 到达 **`0.0377 m`**（`sim_s=15.60 s`），Goal 2 正常推进至 `sim_s=25.1 s` 时触达 300 s 壳超时；`obstacle_latency` 与 `dynamic_save` 待下一轮放宽超时完整复验 |
+
+### 5.5 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
 
 跨 `stageA_T1_d205`、`stageA_B1_d208`、`stageA_V1_d207`、`stageB_rmuc2027_save_d215` 实测：`APE RMSE = 0.0202–0.0784 m`，`APE p95 = 0.0288–0.1732 m`，`RPE-1m = 0.0088–0.0718 m`，`Spin p95 = 0.0294–0.1068 m`，`LIO p95 = 6.32–7.05 ms`。
 
-### 5.5 未通过与未验证总界
+### 5.6 未通过与未验证总界
 
-- **未通过 / 已定位核心缺陷（归入下一轮 Wave 6B-4）**：
-  1. **MPC 旋转系 ZOH 相位偏置**：`TrajectoryTracker::sampleReference` 用步首偏航转换前馈、`Se2Model::dynamicsWithLag` 在 `step=0` 仍按 `dt=0.13 s` 积分（与 `50 Hz / 0.02 s` 控制周期失配），导致自旋平移期间恒定航向偏置（`3 rad/s` 偏 `9.45°`，`5 rad/s` 偏 `15.76°`）与大横偏/`slack=0.350`；
-  2. **四舵轮底盘加速度与单轮滚速加速度混用**：`max_wheel_acceleration=2.0`、`isPersistentlyViable()` 与有限界 `±π` 舵角在高速小陀螺平移时造成人为饱和与跟踪畸变（待用户回填实车真实极限参数后一并解耦校准）；
-  3. **Stage B `dynamic_save` 单格残留**：终态二进制 `stageB_obs_dyn_d177` 出现 `cloud_obstacle_points=0` 但 `pgm_obstacle_cells=1`；
-  4. **22 点建图 Phase 2 跨圈 Z 漂移隧道重访封堵与轮侧触碰**：二次经过北/南隧道时 2D 层出现跨圈占据条带并引发 `WP18` 路径翻摆及 `WP20/WP21` 轮侧擦墙；
-  5. **完整 64 点 S3 `A–K`**。
-- **终态二进制未复验 / 未验证**：
-  - 本次移除自旋向心限速后的终态二进制尚未全量复验 Stage A `B2/V1/T1/T2/T3` + 5 项独立故障（含 `no_path`）及 Stage B `B1_mapless/--reload/22pt`；
-  - 高速 `5 m/s` + `5 rad/s` 小陀螺 + `3 m/s²` 加速度实测与高速换轨（待实车动力学参数回填）、开窗 RViz/MuJoCo 视觉画面（桌面锁屏未带窗口）、P3 行为树全链集成及实车硬件（含 H2/H3 钻洞）。
+- **已实现但尚未完成终态全量复验（转入 Wave 6B-4 阶段二）**：
+  1. **全链路小陀螺体验补齐（参考 `全向轮哨兵/过洞效果展示/20260816-153034.mp4`）**：补齐**静态小陀螺**（空旷待机/到达后原地自旋，窄区/隧道/急停/故障严格保持三路零速）、修复**旋转小陀螺平移**中 `minco_planner_recovery_commit.cpp:724` 隧道内重规划跳过后段 `applySpinYaw` 及过早停旋问题，保持**过隧道对齐停转**，并纳入用户新对话提出的纠正项；
+  2. **`ats_rog_map` `dynamic_save` 单格残留修复**（`odom_layer.cpp`）与 **22 点 Phase 2 跨圈 Z 漂移隧道重访封堵修复**（`ground_column.cpp`）均已编码编译，待在下一轮终态单一二进制上实测闭环；
+  3. **双车型终态单一二进制全量复验**：`omni_x` Stage A（`B1/B2/V1/T1/T2/T3` + 5 项独立故障）+ Stage B（`B1_mapless`、`obstacle_and_dynamic` + `--reload`、`small_10x10 --mapless --case no_path`、22 点 `22/22` 零接触）及 `swerve` 回归（`B1/T2/T3`、`obstacle_and_dynamic`）；
+  4. **完整 64 点 S3 `A–K`**、高速 `5 m/s` + `5 rad/s` 小陀螺实车极限参数联调、开窗 RViz/MuJoCo 视觉画面（桌面锁屏未带窗口）、P3 行为树全链集成及实车硬件（含 H2/H3 钻洞）。
 - 历史基线保留原则：2025 场景 `q2`、早期 2027 `south` 漂移与未复验的历史兼容项不因场景切换或局部通过自动标为已修复。
