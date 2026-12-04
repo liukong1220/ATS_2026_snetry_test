@@ -1047,7 +1047,7 @@ minco_planner:
     partial_subgoal_min_advance_m: 0.30
     optimistic_global_unknown_cost: 1.35
     frontier_taboo_radius_m: 0.70
-    frontier_taboo_ttl_sec: 180.0
+    frontier_taboo_ttl_sec: 90.0
     rolling_anchor_topic: /minco/rolling_anchor
     footprint_refinement_skip_clearance_m: 0.04
     minco_stage_budget_ms: 20.0
@@ -1074,12 +1074,12 @@ minco_planner:
     yaw_narrow_gap_bridge_time: 1.0     # [s] 窄口桥接时间窗口
     yaw_open_area_mode: minimal_rotation
     wheel_speed_time_scaling_change_rate: 1.0  # [1/s] 时间缩放平滑变化率
-    narrow_turn_speed_limit: 1.2               # [m/s] 窄通道转弯限速
+    narrow_turn_speed_limit: 1.4               # [m/s] 窄通道转弯限速
     narrow_turn_clearance: 0.55                # [m] 窄通道转弯判定净空
     narrow_turn_yaw_rate_threshold: 0.2        # [rad/s] 窄弯角速度触发阈值
-    clearance_speed_min: 0.80                  # [m/s] 净空速度曲线最低速度
-    clearance_speed_low: 0.43                  # [m] 净空速度曲线下拐点净空
-    clearance_speed_high: 0.75                 # [m] 净空速度曲线上拐点净空
+    clearance_speed_min: 1.05                  # [m/s] 净空速度曲线最低速度（兼顾窄道提速与 2 cm 低顶坡道下坡零擦顶）
+    clearance_speed_low: 0.40                  # [m] 净空速度曲线下拐点净空
+    clearance_speed_high: 0.62                 # [m] 净空速度曲线上拐点净空
     narrow_clearance_enter: 0.65               # [m] 进入窄区净空迟滞阈值
     narrow_clearance_exit: 0.80                # [m] 离开窄区净空迟滞阈值
     terminal_yaw_sample_period: 0.10           # [s] 末端原地转向采样步长
@@ -1122,10 +1122,10 @@ minco_planner:
     # 小陀螺通用门禁与策略开关（车型专属 spin_rate / spin_min_rate / spin_angular_accel 见 chassis_*.yaml）：
     # 开阔安全区按“线速度优先 + 轮速余量分配”动态自旋，窄区/隧道前自动停旋对齐，出洞后立即恢复。
     spin_enabled: true                 # [bool] 行进小陀螺总开关（支持运行期动态调节）
-    spin_min_clearance: 0.16           # [m] 允许自旋的最小矩形足迹外缘净空
+    spin_min_clearance: 0.19           # [m] 允许自旋的最小矩形足迹外缘净空（对角外接半径+>=1栅格余量，防无先验起步擦碰未知边界）
     spin_align_lookahead: 0.80         # [m] 进入窄区/隧道前提前停旋并回正的前瞻弧长
     spin_resume_after: 0.35            # [m] 驶出窄区/隧道后恢复自旋的安全缓冲弧长（校验下限 >= 0.30 m）
-    spin_blend_rate_limit: 4.0         # [rad/s] 停旋过渡与目标回正阶段的角速度上限
+    spin_blend_rate_limit: 6.0         # [rad/s] 停旋过渡与目标回正阶段的角速度上限
     spin_keep_at_open_goal: true       # [bool] 开阔终点保持末段自旋并无缝衔接静态小陀螺（窄区/隧道/无先验前沿终点仍停旋对齐）
     # 终端原地转向重定位、擦边单调脱困、局部碰撞修复与目标位姿容差域准入（均通过同一套零冲突矩形足迹门禁）。
     terminal_yaw_relocation_enabled: true
@@ -1303,7 +1303,7 @@ ats_swerve_mpc:
     # 当前1 m终端区来自低速历史回归，不承担5 m/s的完整制动距离；
     # 高速制动还依赖轨迹速度剖面与MPC预测约束，5 m/s终点效果待专项验证。
     terminal_approach_time_constant: 1.2
-    terminal_approach_radius: 1.0
+    terminal_approach_radius: 0.75
     # 换代宽限（报告 5.1.10 第 2 项）：同一定位 epoch 内 MINCO 新 generation 的 REFERENCE_READY
     # 不立即作废当前命令，最多再执行 0.4 s（plan_lead 0.15 s + 规划到提交 10-190 ms + 余量），
     # 新 generation 的 EXECUTE 到达后沿用 last_control_ 与 warm start；FAILED、MAP_UNREADY、
@@ -1331,8 +1331,8 @@ ats_swerve_mpc:
     rollout_immediate_stop_horizon_sec: 0.26
     rollout_brake_horizon_sec: 0.70
     rollout_slowdown_horizon_sec: 1.20
-    rollout_slowdown_clearance_m: 0.05
-    rollout_min_slowdown_scale: 0.45
+    rollout_slowdown_clearance_m: 0.03
+    rollout_min_slowdown_scale: 0.60
     rollout_hard_stop_penetration_m: 0.02
     # 默认滚动诊断；QP profile 仅通过 launch 显式设为固定采样窗口。
     telemetry_sampling_window_cycles: 0

@@ -201,7 +201,7 @@ def prepare_fixture_site(probe):
     transform = probe.buffer.lookup_transform("map", "odom", Time())
     candidates = []
     for distance in (2., 1.5, 2.5):
-        for offset in (0., .3, -.3):
+        for offset in (0., .3, -.3, .8, -.8, 1.57, -1.57, 2.35, -2.35, 3.14):
             position = fixture_position_for_pose(
                 probe.scene_model, [truth.position.x, truth.position.y, yaw(truth.orientation) + offset], distance)
             site = fixture_site(position, probe.message_dict(transform.transform))
