@@ -1,9 +1,98 @@
-# 默认四舵轮哨兵（chassis_type:=swerve，导电滑环无限连续旋转）占位覆写层。
-# 全部正式四舵轮参数均位于唯一默认源 node_params.yaml，本文件仅锁定默认构型标识，零额外覆写。
+# 四驱四转舵轮哨兵（chassis_type: "swerve"，导电滑环无限连续旋转）车型专属参数文件。
+# 由 node_params.yaml 顶部的 chassis_profile.ros__parameters.chassis_type 唯一开关自动加载，
+# 叠在通用导航参数 node_params.yaml 之上；全部四舵轮专属几何、单轮运动学、速度/加速度、
+# 原地小陀螺与避障净空参数均收敛于本文件，与 chassis_omni_x.yaml 保持严格对称键集。
+# 坐标系与单位：全部采用 ROS REP-103 右手坐标系（+X 前、+Y 左、+Z 上，逆时针绕 +Z 为正）与国际单位制（SI）：
+#   长度 [m]、线速度 [m/s]、线加速度 [m/s²]、角度 [rad]、角速度 [rad/s]、角加速度 [rad/s²]、时间 [s]。
+# 机械基线：0.581 x 0.571 m，轮心 (±0.270, ±0.270) m（分布圆半径 R=0.3818 m），轮半径 R=0.0425 m；
+# 驱动电机 M3508 额定角速度 943.106 rad/s（原 9006 rpm），减速比 13.3:1 -> 理论单轮线速 3.014 m/s，向下取整 3.0 m/s；
+# 转向电机 GM6020 额定角速度 13.823 rad/s（原 132 rpm），减速比 1:1 导电滑环连续旋转 -> 向下取整 13.0 rad/s。
+
+chassis_vel_transform:
+  ros__parameters:
+    # 车体系速度/加速度保护上限（ROS REP-103 车体系，SI，支持运行期动态参数回调适配裁判系统功率限幅）。
+    max_linear_speed: 3.0               # [m/s] 车体系平面合线速度上限（可动态调节）
+    max_linear_accel: 2.0               # [m/s²] 车体系平面线加速度上限（可动态调节）
+    max_angular_speed: 8.0              # [rad/s] 绕车体 +Z 轴最大角速度（对齐电控原地 ±8.0 rad/s 限幅，可动态调节）
+    max_angular_accel: 6.0              # [rad/s²] 绕车体 +Z 轴最大角加速度（可动态调节）
+
+ats_rog_map:
+  ros__parameters:
+    # 车高门：0.242 m + 0.007 m = 0.249 m < RMUC 2027 tunnel_B 净高 0.250 m。
+    odom_layer.robot_height: 0.242      # [m] 机器人过洞顶高
+    odom_layer.top_margin: 0.007        # [m] 顶部额外安全余量
+
+ats_rog_map_adapter:
+  ros__parameters:
+    footprint_length: 0.581             # [m] 车体 X 方向长度（ROS +X 前）
+    footprint_width: 0.571              # [m] 车体 Y 方向宽度（ROS +Y 左）
+    footprint_safety_margin: 0.02       # [m] 规划足迹外扩安全余量
+    robot_unknown_clear_margin: 0.14    # [m] 无先验起步自身足迹外未知盲区清理外扩
+
 minco_planner:
   ros__parameters:
     chassis_type: "swerve"
+    footprint_length: 0.581             # [m] 车体 X 方向长度
+    footprint_width: 0.571              # [m] 车体 Y 方向宽度
+    footprint_safety_margin: 0.02       # [m] 规划足迹安全余量
+    jps_safe_distance: 0.36             # [m] JPS/混合搜索硬净空半径
+    esdf_obstacle_clearance: 0.45             # [m] ESDF 中心避障目标净空
+    esdf_obstacle_trigger_clearance: 0.40     # [m] ESDF 中心避障触发净空
+    esdf_obstacle_target_clearance: 0.45      # [m] ESDF 中心避障推进净空
+    guide_smoothing_min_clearance: 0.44       # [m] 引导路径平滑最小中心净空
+    esdf_footprint_clearance: 0.085           # [m] 足迹外缘避障净空
+    esdf_footprint_trigger_clearance: 0.083   # [m] 足迹外缘避障触发净空
+    esdf_footprint_target_clearance: 0.085    # [m] 足迹外缘避障目标净空
+    # 运动学约束（ROS REP-103 右手坐标系，SI，均支持运行期动态参数回调适配下位机功率限幅）：
+    reference_speed: 3.0                      # [m/s] 期望参考巡航线速度（可动态调节）
+    max_velocity: 3.0                         # [m/s] 轨迹最大合成线速度（可动态调节）
+    max_acceleration: 2.0                     # [m/s²] 轨迹最大合成线加速度（可动态调节）
+    max_lateral_acceleration: 2.0             # [m/s²] 过弯最大向心/横向加速度（可动态调节）
+    yaw_rate_limit: 8.0                       # [rad/s] 规划航向最大角速度（对齐电控 ±8.0 rad/s 上限，可动态调节）
+    yaw_acceleration_limit: 6.0               # [rad/s²] 规划航向最大角加速度（可动态调节）
+    # 舵轮单轮上限 3.0 m/s 对应的 OSQP 八边形内接圆为 3.0*cos(pi/8)=2.772 m/s，取 2.75 m/s 避免小陀螺巡航触发硬饱和。
+    wheel_speed_time_scaling_limit: 2.75      # [m/s] 时间缩放与线速度优先小陀螺共享的单轮线速预算
+    wheel_speed_time_scaling_offset_x: 0.270  # [m] 轮心相对质心 X 偏置
+    wheel_speed_time_scaling_offset_y: 0.270  # [m] 轮心相对质心 Y 偏置
+    yaw_narrow_start_hold_length: 0.30        # [m] 窄起步航向保持弧长
+    spin_rate: 6.0                            # [rad/s] 行进小陀螺目标角速度上限（绕车体 +Z 轴，线速度优先分配余量，可动态调节）
+    spin_min_rate: 1.0                        # [rad/s] 线速度优先自旋保底角速度下限（轮速受限时优先保线速同时维持小陀螺）
+    spin_angular_accel: 6.0                   # [rad/s²] 小陀螺起旋/停旋角加速度（与 max_awz/yaw_acceleration_limit 同步）
+
+ats_goal_manager:
+  ros__parameters:
+    footprint_length: 0.581             # [m] 车体 X 方向长度
+    footprint_width: 0.571              # [m] 车体 Y 方向宽度
+    footprint_safety_margin: 0.02       # [m] 规划足迹安全余量
+    # 舵轮单轮上限 3.0 m/s 对应原地最大角速度 3.0 / 0.3818 = 7.857 rad/s，默认取 7.0 rad/s 预留锚点纠偏余量。
+    idle_spin_rate: 7.0                 # [rad/s] 舵轮原地静态小陀螺目标角速度（绕车体 +Z 轴，受 MPC max_wz=8.0 与轮速约束）
 
 ats_swerve_mpc:
   ros__parameters:
     chassis_type: "swerve"
+    footprint_length: 0.581             # [m] 车体 X 方向长度
+    footprint_width: 0.571              # [m] 车体 Y 方向宽度
+    footprint_safety_margin: 0.02       # [m] 足迹安全余量
+    qp_esdf_min_corridor_clearance: 0.3305    # [m] QP ESDF 走廊最小半宽净空
+    # 运动学与执行器包络（ROS REP-103 车体系，SI，均支持运行期动态参数回调适配裁判系统功率限幅）。
+    max_vx: 3.0                         # [m/s] 车体系 X 轴最大线速度（可动态调节）
+    max_vy: 3.0                         # [m/s] 车体系 Y 轴最大线速度（可动态调节）
+    max_wz: 8.0                         # [rad/s] 绕车体 +Z 轴最大角速度（对齐电控原地 ±8.0 rad/s 限幅，可动态调节）
+    max_ax: 2.0                         # [m/s²] 车体系 X 轴最大线加速度（可动态调节）
+    max_ay: 2.0                         # [m/s²] 车体系 Y 轴最大线加速度（可动态调节）
+    max_awz: 6.0                        # [rad/s²] 绕车体 +Z 轴最大角加速度（可动态调节）
+    wheel_base_x: 0.270                 # [m] 底盘中心到前/后轮心 X 半轴距
+    wheel_base_y: 0.270                 # [m] 底盘中心到左/右轮心 Y 半轴距
+    wheel_radius: 0.0425                # [m] 车轮有效滚动半径（含包胶）
+    drive_gear_ratio: 13.3              # [无量纲] 驱动减速比（电机角速度/轮端角速度）
+    steer_gear_ratio: 1.0               # [无量纲] 转向减速比（电机角速度/舵端角速度）
+    # 实车舵轮电机国际单位包络（SI [rad/s]，由 9006 rpm * 2*pi/60 与 132 rpm * 2*pi/60 换算）：
+    # 轮电机 M3508（额定 943.106 rad/s, 13.3:1, R=0.0425 m -> 3.014 m/s）向下取整 3.0 m/s；
+    # 舵电机 GM6020（额定 13.823 rad/s, 1:1 导电滑环连续旋转）向下取整 13.0 rad/s。
+    motor_max_angular_velocity: 943.106 # [rad/s] 驱动电机转子额定角速度（SI）
+    steer_max_angular_velocity: 13.823  # [rad/s] 转向电机额定角速度（SI）
+    actuator_redundancy: 1.0            # [无量纲] 执行器安全冗余系数（>= 1.0）
+    max_wheel_speed: 3.0                # [m/s] 单轮物理线速度上限（线速与小陀螺角速度共享该预算）
+    # 单轮滚速加速度与底盘质心加速度（max_ax/ay=2.0 m/s²）解耦，覆盖 ±8 rad/s 小陀螺平移的科氏周期速度调制。
+    max_wheel_acceleration: 26.0        # [m/s²] 单轮滚速加速度上限
+    max_steer_rate: 13.0                # [rad/s] 舵轮转向角速度上限（导电滑环连续无限界旋转）

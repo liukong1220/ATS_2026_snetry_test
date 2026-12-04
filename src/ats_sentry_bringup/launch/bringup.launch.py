@@ -3,12 +3,42 @@ import os
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    SetEnvironmentVariable,
+    SetLaunchConfiguration,
+)
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import IfElseSubstitution, LaunchConfiguration, PythonExpression, TextSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _resolve_chassis_from_params(params_path: str, bringup_dir: str, chassis_arg: str, chassis_params_arg: str):
+    chassis = (chassis_arg or "").strip().lower()
+    if not chassis:
+        raw = {}
+        if params_path and os.path.isfile(params_path):
+            with open(params_path, "r", encoding="utf-8") as handle:
+                raw = yaml.safe_load(handle) or {}
+        chassis = str(
+            ((raw.get("chassis_profile") or {}).get("ros__parameters") or {}).get("chassis_type", "")
+        ).strip().lower()
+    if chassis not in ("swerve", "omni_x"):
+        raise ValueError(
+            f"chassis_type must be 'swerve' or 'omni_x' (configured in {params_path!r} "
+            f"under chassis_profile.ros__parameters.chassis_type), got {chassis!r}"
+        )
+    cp_file = (chassis_params_arg or "").strip()
+    if not cp_file:
+        sibling = os.path.join(os.path.dirname(params_path), f"chassis_{chassis}.yaml") if params_path else ""
+        cp_file = sibling if sibling and os.path.isfile(sibling) else os.path.join(
+            bringup_dir, "params", f"chassis_{chassis}.yaml"
+        )
+    return chassis, cp_file
 
 
 def _load_launch_defaults(bringup_dir, profile):
@@ -83,17 +113,13 @@ def generate_launch_description():
         DeclareLaunchArgument("robot_name", default_value=defaults["robot_name"]),
         DeclareLaunchArgument(
             "chassis_type",
-            default_value=defaults["chassis_type"],
-            description="Chassis kinematics profile: 'swerve' (default) or 'omni_x'.",
+            default_value="",
+            description="Optional override ('swerve' or 'omni_x'); empty reads chassis_profile.chassis_type from params_file.",
         ),
         DeclareLaunchArgument(
             "chassis_params_file",
-            default_value=[
-                TextSubstitution(text=os.path.join(bringup_dir, "params", "chassis_")),
-                chassis_type,
-                TextSubstitution(text=".yaml"),
-            ],
-            description="Lightweight per-chassis parameter overlay layered over node_params.yaml.",
+            default_value="",
+            description="Optional override; empty auto-resolves chassis_<chassis_type>.yaml alongside params_file.",
         ),
         DeclareLaunchArgument("world", default_value=defaults["world"]),
         DeclareLaunchArgument(
@@ -171,59 +197,44 @@ def generate_launch_description():
         DeclareLaunchArgument("require_gimbal_status", default_value=defaults["require_gimbal_status"]),
         DeclareLaunchArgument("launch_behavior", default_value=defaults["launch_behavior"]),
         DeclareLaunchArgument("launch_lidar_static_tf", default_value=defaults["launch_lidar_static_tf"]),
-        # Mid360 static extrinsic relative to gimbal_yaw_odom, loaded from params/launch_defaults.yaml.
-        DeclareLaunchArgument(
-            "lidar_static_tf_x",
-            default_value=PythonExpression([
-                f"'{ext_omni_gimbal['x']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
-                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['x']}' if '",
-                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['x']}')"
-            ]),
-        ),
-        DeclareLaunchArgument(
-            "lidar_static_tf_y",
-            default_value=PythonExpression([
-                f"'{ext_omni_gimbal['y']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
-                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['y']}' if '",
-                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['y']}')"
-            ]),
-        ),
-        DeclareLaunchArgument(
-            "lidar_static_tf_z",
-            default_value=PythonExpression([
-                f"'{ext_omni_gimbal['z']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
-                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['z']}' if '",
-                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['z']}')"
-            ]),
-        ),
-        DeclareLaunchArgument(
-            "lidar_static_tf_roll",
-            default_value=PythonExpression([
-                f"'{ext_omni_gimbal['roll']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
-                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['roll']}' if '",
-                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['roll']}')"
-            ]),
-        ),
-        DeclareLaunchArgument(
-            "lidar_static_tf_pitch",
-            default_value=PythonExpression([
-                f"'{ext_omni_gimbal['pitch']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
-                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['pitch']}' if '",
-                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['pitch']}')"
-            ]),
-        ),
-        DeclareLaunchArgument(
-            "lidar_static_tf_yaw",
-            default_value=PythonExpression([
-                f"'{ext_omni_gimbal['yaw']}' if ('", lidar_mount_mode, "'.lower() == 'gimbal' and '",
-                chassis_type, f"'.lower() == 'omni_x') else ('{ext_gimbal['yaw']}' if '",
-                lidar_mount_mode, f"'.lower() == 'gimbal' else '{ext_chassis['yaw']}')"
-            ]),
-        ),
+        # Mid360 static extrinsic relative to gimbal_yaw_odom; empty auto-resolves from
+        # params/launch_defaults.yaml according to (lidar_mount_mode, resolved chassis_type).
+        DeclareLaunchArgument("lidar_static_tf_x", default_value=""),
+        DeclareLaunchArgument("lidar_static_tf_y", default_value=""),
+        DeclareLaunchArgument("lidar_static_tf_z", default_value=""),
+        DeclareLaunchArgument("lidar_static_tf_roll", default_value=""),
+        DeclareLaunchArgument("lidar_static_tf_pitch", default_value=""),
+        DeclareLaunchArgument("lidar_static_tf_yaw", default_value=""),
         DeclareLaunchArgument("use_respawn", default_value=defaults["use_respawn"]),
         DeclareLaunchArgument("log_level", default_value=defaults["log_level"]),
         DeclareLaunchArgument("slam", default_value=defaults["slam"]),
     ]
+
+    def _apply_resolved_chassis(context):
+        chassis, cp_file = _resolve_chassis_from_params(
+            params_file.perform(context),
+            bringup_dir,
+            chassis_type.perform(context),
+            chassis_params_file.perform(context),
+        )
+        mode = lidar_mount_mode.perform(context).strip().lower()
+        ext_cfg = (
+            ext_omni_gimbal
+            if (mode == "gimbal" and chassis == "omni_x")
+            else (ext_gimbal if mode == "gimbal" else ext_chassis)
+        )
+        actions = [
+            SetLaunchConfiguration("chassis_type", chassis),
+            SetLaunchConfiguration("chassis_params_file", cp_file),
+        ]
+        lc = context.launch_configurations
+        for axis in ("x", "y", "z", "roll", "pitch", "yaw"):
+            arg_name = f"lidar_static_tf_{axis}"
+            if not lc.get(arg_name, "").strip():
+                actions.append(SetLaunchConfiguration(arg_name, str(ext_cfg[axis])))
+        return actions
+
+    resolve_chassis = OpaqueFunction(function=_apply_resolved_chassis)
     prior_preflight = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(navigation_bringup_dir, "launch", "prior_pcd_preflight.launch.py")),
         condition=UnlessCondition(slam),
@@ -351,6 +362,7 @@ def generate_launch_description():
     ld.add_action(SetEnvironmentVariable("RCUTILS_COLORIZED_OUTPUT", "1"))
     for declaration in declarations:
         ld.add_action(declaration)
+    ld.add_action(resolve_chassis)
     ld.add_action(prior_preflight)
     for action in (serial_driver, lidar_static_tf, gimbal_status_bridge, rog_map,
                    navigation, behavior, rviz, rosbag):

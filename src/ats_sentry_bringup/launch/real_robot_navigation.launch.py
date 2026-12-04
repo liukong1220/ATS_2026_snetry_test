@@ -53,8 +53,8 @@ def generate_launch_description():
         DeclareLaunchArgument("world", default_value=defaults["world"]),
         DeclareLaunchArgument(
             "chassis_type",
-            default_value=defaults["chassis_type"],
-            description="Chassis kinematics profile: 'swerve' (4-wheel slip-ring swerve, default) or 'omni_x' (45-deg X 4-omni-wheel).",
+            default_value="",
+            description="Optional override ('swerve' or 'omni_x'); empty reads chassis_profile.chassis_type from params_file (node_params.yaml).",
         ),
         DeclareLaunchArgument(
             "prior_pcd_file",

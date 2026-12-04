@@ -404,71 +404,164 @@ def assert_mujoco_sensor_view(document):
 
 
 def assert_shared_profile_contract(workspace, base):
-    """Catch lower downstream limits or profile overrides of the user contract."""
-    canonical = {
-        "footprint_length": 0.581, "footprint_width": 0.571,
-        "footprint_safety_margin": 0.02,
-    }
-    current = {name: dict(value.get("ros__parameters", {})) for name, value in base.items()}
-    for profile in (None, "rmuc_2025_navigation.yaml", "rmuc_2027_navigation.yaml", "rmul_2027_navigation.yaml"):
-        if profile:
-            override = load_yaml(workspace / "src/sim/ats_mujoco_sim/config" / profile)
-            for name, value in override.items():
-                current.setdefault(name, {}).update(value.get("ros__parameters", {}))
-        for name in ("ats_rog_map_adapter", "minco_planner", "ats_goal_manager", "ats_swerve_mpc"):
-            for key, value in canonical.items():
-                assert current[name][key] == value, f"{profile or 'real'} {name}.{key} mismatch"
-        planner = current["minco_planner"]
-        assert planner["jps_safe_distance"] == 0.36
-        assert planner["yaw_tunnel_enabled"] and planner["spin_enabled"]
-        assert planner["reference_speed"] == planner["max_velocity"] == 3.0
-        assert planner["yaw_rate_limit"] == 3.0 and planner["yaw_acceleration_limit"] == 2.0
-        assert planner["lidar_frame"] == current["ats_rog_map"]["sensor_frame"] == "front_mid360"
-        assert current["terrain_analysis_ext"]["traversabilityOverheadHeight"] == 0.249
-        assert current["terrain_analysis_ext"]["planarVoxelSize"] == 0.05
-        assert current["ats_rog_map"]["odom_layer.robot_height"] == 0.242
-        assert current["ats_rog_map"]["odom_layer.top_margin"] == 0.007
-        # Unified 5 cm pixel/voxel contract across mapping, localization, terrain, and planning.
-        assert current["ats_rog_map"]["core.resolution"] == 0.05
-        assert current["ats_rog_map"]["core.esdf.resolution"] == 0.05
-        assert current["ats_rog_map"]["core.inflation_resolution"] == 0.05
-        assert current["ats_rog_map"]["odom_layer.resolution"] == 0.05
-        assert current["ats_rog_map"]["odom_layer.global_coarse_resolution"] == 0.05
-        assert current["ats_rog_map_adapter"]["planning_resolution"] == 0.05
-        assert current["small_gicp_relocalization"]["global_leaf_size"] == 0.05
-        assert current["small_gicp_relocalization"]["registered_leaf_size"] == 0.05
-        assert current["point_lio"]["filter_size_surf"] == 0.05
-    # Swerve (default): M3508 (9006 rpm, 13.3:1, R=0.0425 m -> 3.014 m/s -> floor 3.0 m/s),
-    # GM6020 (132 rpm, 1:1 -> 13.82 rad/s -> floor 13.0 rad/s).
-    mpc = current["ats_swerve_mpc"]
-    assert mpc["chassis_type"] == "swerve"
-    assert mpc["max_vx"] == mpc["max_vy"] == mpc["max_wheel_speed"] == 3.0
-    assert mpc["horizon"] * mpc["dt"] >= mpc["max_wheel_speed"] / min(mpc["max_ax"], mpc["max_ay"])
-    inferred_swerve = 2 * math.pi * mpc["wheel_radius"] * mpc["motor_max_rpm"] / (
-        60 * mpc["drive_gear_ratio"] * mpc["actuator_redundancy"])
-    assert math.floor(inferred_swerve) == mpc["max_wheel_speed"]
-    inferred_steer = 2 * math.pi * mpc["steer_max_rpm"] / (
-        60 * mpc["steer_gear_ratio"] * mpc["actuator_redundancy"])
-    assert math.floor(inferred_steer) == mpc["max_steer_rate"]
-    assert current["chassis_vel_transform"]["max_linear_speed"] == 3.0
+    """Catch lower downstream limits, chassis YAML drift, or launch shadowing."""
+    chassis_profile = parameters(base, "chassis_profile")
+    active_chassis = str(chassis_profile.get("chassis_type", "")).strip().lower()
+    assert active_chassis in ("swerve", "omni_x"), (
+        f"node_params.yaml chassis_profile.ros__parameters.chassis_type must be 'swerve' or 'omni_x', got {active_chassis!r}"
+    )
 
-    # Omni-X overlay (chassis_omni_x.yaml): M3508 (9006 rpm, 268:17, R=0.0755 m -> 4.517 m/s -> floor 4.0 m/s),
-    # octagon 0.584 x 0.584 m, no steering motor (max_steer_rate == 0.0).
+    swerve_overlay = load_yaml(workspace / "src/ats_sentry_bringup/params/chassis_swerve.yaml")
     omni_overlay = load_yaml(workspace / "src/ats_sentry_bringup/params/chassis_omni_x.yaml")
-    omni = {name: dict(value.get("ros__parameters", {})) for name, value in base.items()}
-    for name, value in omni_overlay.items():
-        omni.setdefault(name, {}).update(value.get("ros__parameters", {}))
-    for name in ("ats_rog_map_adapter", "minco_planner", "ats_goal_manager", "ats_swerve_mpc"):
-        assert omni[name]["footprint_length"] == 0.584
-        assert omni[name]["footprint_width"] == 0.584
-        assert omni[name]["footprint_safety_margin"] == 0.02
-    omni_mpc = omni["ats_swerve_mpc"]
-    omni_planner = omni["minco_planner"]
-    assert omni_mpc["chassis_type"] == omni_planner["chassis_type"] == "omni_x"
-    assert omni_planner["reference_speed"] == omni_planner["max_velocity"] == 4.0
-    assert omni_mpc["max_vx"] == omni_mpc["max_vy"] == omni_mpc["max_wheel_speed"] == 4.0
-    assert omni_mpc["max_steer_rate"] == 0.0
-    assert omni["chassis_vel_transform"]["max_linear_speed"] == 4.0
-    inferred_omni = 2 * math.pi * omni_mpc["wheel_radius"] * omni_mpc["motor_max_rpm"] / (
-        60 * omni_mpc["drive_gear_ratio"] * omni_mpc["actuator_redundancy"])
-    assert math.floor(inferred_omni) == omni_mpc["max_wheel_speed"]
+
+    # 1. Strict key symmetry between chassis_swerve.yaml and chassis_omni_x.yaml.
+    assert set(swerve_overlay.keys()) == set(omni_overlay.keys()), (
+        f"chassis YAML top-level node mismatch: swerve={sorted(swerve_overlay.keys())}, "
+        f"omni_x={sorted(omni_overlay.keys())}"
+    )
+    for node_name in sorted(swerve_overlay.keys()):
+        sw_keys = set((swerve_overlay[node_name].get("ros__parameters") or {}).keys())
+        om_keys = set((omni_overlay[node_name].get("ros__parameters") or {}).keys())
+        assert sw_keys == om_keys, (
+            f"chassis YAML parameter asymmetry on {node_name}: "
+            f"only_swerve={sorted(sw_keys - om_keys)}, only_omni={sorted(om_keys - sw_keys)}"
+        )
+        # 2. Zero chassis-specific parameter leak back into node_params.yaml.
+        base_keys = set((base.get(node_name, {}).get("ros__parameters") or {}).keys())
+        leaked = sorted(base_keys & sw_keys)
+        assert not leaked, (
+            f"node_params.yaml retains chassis-specific keys on {node_name}: {leaked}"
+        )
+
+    # 3. No duplicated chassis/kinematic/spin defaults in launch_defaults YAMLs.
+    for defaults_rel in (
+        "src/ats_sentry_bringup/params/launch_defaults.yaml",
+        "src/ats_sentry_nav/ats_nav_bringup/config/launch_defaults.yaml",
+    ):
+        raw_defaults = load_yaml(workspace / defaults_rel)
+        assert "chassis_type" not in (raw_defaults.get("common") or {}), (
+            f"{defaults_rel} must not hardcode chassis_type (single switch lives in node_params.yaml)"
+        )
+    mujoco_defaults = load_yaml(workspace / "src/sim/ats_mujoco_sim/config/mujoco_launch_defaults.yaml")
+    sim_defaults = mujoco_defaults.get("simulation") or {}
+    for forbidden_sim_key in (
+        "chassis_type",
+        "wheel_radius",
+        "max_wheel_speed",
+        "max_wheel_acceleration",
+        "max_steer_rate",
+        "max_linear_speed",
+        "max_linear_accel",
+        "max_angular_z",
+        "max_angular_accel",
+        "force_body_yaw_follow",
+        "body_yaw_follow_clearance",
+        "spin_enabled",
+        "spin_rate",
+        "idle_spin_enabled",
+        "idle_spin_rate",
+    ):
+        assert forbidden_sim_key not in sim_defaults, (
+            f"mujoco_launch_defaults.yaml must not shadow YAML key simulation.{forbidden_sim_key}"
+        )
+    mounts_by_chassis = mujoco_defaults.get("lidar_mount_by_chassis") or {}
+    assert set(mounts_by_chassis.keys()) >= {"swerve", "omni_x"}
+
+    def _merge_chassis(overlay):
+        merged = {name: dict(value.get("ros__parameters", {})) for name, value in base.items()}
+        for name, value in overlay.items():
+            merged.setdefault(name, {}).update(value.get("ros__parameters", {}))
+        return merged
+
+    def _assert_chassis_kinematic_invariants(cfg, expected_chassis_type, is_swerve):
+        pl = cfg["minco_planner"]
+        gm = cfg["ats_goal_manager"]
+        mpc_cfg = cfg["ats_swerve_mpc"]
+        cvt = cfg["chassis_vel_transform"]
+        assert mpc_cfg["chassis_type"] == pl["chassis_type"] == expected_chassis_type
+        assert mpc_cfg["max_vy"] > 0.0
+        assert float(pl["max_acceleration"]) == float(mpc_cfg["max_ax"])
+        assert 0.005 <= float(pl["swept_min_corner_step_m"]) <= 0.5 * float(
+            pl["footprint_safety_margin"]
+        ) + 1e-9
+        # Enforce SI angular velocity keys [rad/s] rather than legacy RPM keys in formal YAML.
+        assert "motor_max_rpm" not in mpc_cfg and "steer_max_rpm" not in mpc_cfg, (
+            f"{expected_chassis_type} formal YAML must use SI rad/s keys instead of RPM"
+        )
+        assert "motor_max_angular_velocity" in mpc_cfg and "steer_max_angular_velocity" in mpc_cfg
+        inferred_wheel = (
+            mpc_cfg["wheel_radius"]
+            * mpc_cfg["motor_max_angular_velocity"]
+            / (mpc_cfg["drive_gear_ratio"] * mpc_cfg["actuator_redundancy"])
+        )
+        assert 0.0 < mpc_cfg["max_wheel_speed"] <= inferred_wheel + 1e-6, (
+            f"{expected_chassis_type} max_wheel_speed exceeds SI motor envelope"
+        )
+        assert 0.0 < pl["reference_speed"] <= pl["max_velocity"]
+        assert pl["max_velocity"] <= mpc_cfg["max_vx"] + 1e-6
+        assert mpc_cfg["max_vx"] == mpc_cfg["max_vy"]
+        assert mpc_cfg["max_vx"] <= mpc_cfg["max_wheel_speed"] + 1e-6
+        assert mpc_cfg["max_vx"] <= cvt["max_linear_speed"] + 1e-6
+        assert 0.0 < pl["wheel_speed_time_scaling_limit"] <= mpc_cfg["max_wheel_speed"] + 1e-6
+        if is_swerve:
+            assert (
+                pl["wheel_speed_time_scaling_limit"]
+                <= mpc_cfg["max_wheel_speed"] * math.cos(math.pi / 8.0) + 1e-6
+            ), "swerve wheel_speed_time_scaling_limit must stay inside OSQP octagon limit"
+            inferred_steer = mpc_cfg["steer_max_angular_velocity"] / (
+                mpc_cfg["steer_gear_ratio"] * mpc_cfg["actuator_redundancy"]
+            )
+            assert 0.0 < mpc_cfg["max_steer_rate"] <= inferred_steer + 1e-6
+        else:
+            assert mpc_cfg["steer_max_angular_velocity"] == 0.0
+            assert mpc_cfg["max_steer_rate"] == 0.0
+        assert 0.0 < pl["max_acceleration"] <= mpc_cfg["max_ax"] + 1e-6
+        assert mpc_cfg["max_ax"] == mpc_cfg["max_ay"]
+        assert mpc_cfg["max_ax"] <= cvt["max_linear_accel"] + 1e-6
+        assert 0.0 < pl["yaw_rate_limit"] <= mpc_cfg["max_wz"] + 1e-6
+        assert mpc_cfg["max_wz"] <= cvt["max_angular_speed"] + 1e-6
+        assert 0.0 < pl["yaw_acceleration_limit"] <= mpc_cfg["max_awz"] + 1e-6
+        assert mpc_cfg["max_awz"] <= cvt["max_angular_accel"] + 1e-6
+        assert 0.0 <= pl["spin_min_rate"] <= pl["spin_rate"] <= pl["yaw_rate_limit"] + 1e-6
+        assert isinstance(gm["idle_spin_enabled"], bool)
+        assert 0.0 <= gm["idle_spin_rate"] <= mpc_cfg["max_wz"] + 1e-6
+        assert gm["idle_spin_min_clearance"] >= 0.0 and mpc_cfg["idle_spin_min_clearance"] >= 0.0
+        assert (
+            mpc_cfg["horizon"] * mpc_cfg["dt"]
+            >= mpc_cfg["max_vx"] / min(mpc_cfg["max_ax"], mpc_cfg["max_ay"])
+        )
+
+    chassis_specs = (
+        ("swerve", swerve_overlay, {"footprint_length": 0.581, "footprint_width": 0.571, "footprint_safety_margin": 0.02}, True),
+        ("omni_x", omni_overlay, {"footprint_length": 0.584, "footprint_width": 0.584, "footprint_safety_margin": 0.02}, False),
+    )
+    for chassis_name, overlay, canonical, is_swerve in chassis_specs:
+        current = _merge_chassis(overlay)
+        for profile in (None, "rmuc_2025_navigation.yaml", "rmuc_2027_navigation.yaml", "rmul_2027_navigation.yaml"):
+            if profile:
+                override = load_yaml(workspace / "src/sim/ats_mujoco_sim/config" / profile)
+                for name, value in override.items():
+                    current.setdefault(name, {}).update(value.get("ros__parameters", {}))
+            for name in ("ats_rog_map_adapter", "minco_planner", "ats_goal_manager", "ats_swerve_mpc"):
+                for key, value in canonical.items():
+                    assert current[name][key] == value, f"{chassis_name}/{profile or 'real'} {name}.{key} mismatch"
+            planner = current["minco_planner"]
+            assert planner["jps_safe_distance"] == 0.36
+            assert planner["yaw_tunnel_enabled"] and planner["spin_enabled"]
+            assert isinstance(planner["spin_keep_at_open_goal"], bool)
+            assert planner["lidar_frame"] == current["ats_rog_map"]["sensor_frame"] == "front_mid360"
+            assert current["terrain_analysis_ext"]["traversabilityOverheadHeight"] == 0.249
+            assert current["terrain_analysis_ext"]["planarVoxelSize"] == 0.05
+            assert current["ats_rog_map"]["odom_layer.robot_height"] == 0.242
+            assert current["ats_rog_map"]["odom_layer.top_margin"] == 0.007
+            # Unified 5 cm pixel/voxel contract across mapping, localization, terrain, and planning.
+            assert current["ats_rog_map"]["core.resolution"] == 0.05
+            assert current["ats_rog_map"]["core.esdf.resolution"] == 0.05
+            assert current["ats_rog_map"]["core.inflation_resolution"] == 0.05
+            assert current["ats_rog_map"]["odom_layer.resolution"] == 0.05
+            assert current["ats_rog_map"]["odom_layer.global_coarse_resolution"] == 0.05
+            assert current["ats_rog_map_adapter"]["planning_resolution"] == 0.05
+            assert current["small_gicp_relocalization"]["global_leaf_size"] == 0.05
+            assert current["small_gicp_relocalization"]["registered_leaf_size"] == 0.05
+            assert current["point_lio"]["filter_size_surf"] == 0.05
+        _assert_chassis_kinematic_invariants(current, chassis_name, is_swerve=is_swerve)

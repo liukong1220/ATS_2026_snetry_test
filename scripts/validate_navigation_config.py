@@ -154,7 +154,6 @@ def main():
         gimbal_yaw_status_bridge["yaw_authority_request_topic"]
         == "/gimbal/yaw_authority_request"
     )
-    assert mpc["max_vy"] > 0.0
     # 控制周期与预测离散步长解耦，但控制频率不得慢于预测离散步长，且仲裁器不低于 MPC 频率。
     assert 0.0 < 1.0 / mpc["control_rate_hz"] <= mpc["dt"] + 1e-9
     assert arbiter["control_rate_hz"] >= mpc["control_rate_hz"]
@@ -181,7 +180,6 @@ def main():
     assert float(minco["rolling_min_tail_length_m"]) >= 0.5
     assert float(minco["joint_time_budget_ms"]) <= float(minco["minco_stage_budget_ms"]) <= 20.0
     assert float(minco["plan_wall_budget_ms"]) <= 30.0
-    assert float(minco["max_acceleration"]) == float(mpc["max_ax"])
     assert int(minco["far_conflict_confirm_snapshots"]) >= 1
     assert goal_manager["rolling_replan_enabled"] is True
     assert 5.0 <= float(goal_manager["rolling_replan_hz"]) <= 15.0
@@ -196,9 +194,6 @@ def main():
     assert isinstance(minco["yaw_tunnel_terminal_goal_axial_override_enabled"], bool)
     assert isinstance(minco["yaw_tunnel_lock_gimbal"], bool)
     assert isinstance(minco["adaptive_lipschitz_swept_enabled"], bool)
-    assert 0.005 <= float(minco["swept_min_corner_step_m"]) <= 0.5 * float(
-        minco["footprint_safety_margin"]
-    ) + 1e-9
     assert float(minco["spin_resume_after"]) >= 0.30
     assert adapter["use_static_map_obstacles"] is True
     assert isinstance(adapter["use_static_map_geofence_only"], bool)
@@ -371,6 +366,51 @@ def main():
     assert '"require_serial_link": False' in mujoco_launch_text
     assert '"autonomy_cmd_vel_topic": "/cmd_vel/autonomy_raw"' in mujoco_launch_text
     assert '"manual_cmd_vel_topic": "/cmd_vel"' in mujoco_launch_text
+
+    # Zero-shadowing launch contract: chassis_type and tunable YAML-owned args default to "".
+    mujoco_2027_launch = workspace / "src/sim/ats_mujoco_sim/launch/rmuc_2027_mujoco.launch.py"
+    mujoco_rmul_launch = workspace / "src/sim/ats_mujoco_sim/launch/rmul_2027_mujoco.launch.py"
+    mujoco_sim_launch = workspace / "src/sim/ats_mujoco_sim/launch/ats_mujoco_sim.launch.py"
+    nav_loc_launch = workspace / "src/ats_sentry_nav/ats_nav_bringup/launch/localization_launch.py"
+    for lp in (
+        root_launch,
+        workspace / "src/ats_sentry_bringup/launch/real_robot_navigation.launch.py",
+        nav_real,
+        nav_bringup,
+        nav_loc_launch,
+        nav_launch,
+        mujoco_launch,
+        mujoco_2027_launch,
+        mujoco_rmul_launch,
+        mujoco_sim_launch,
+    ):
+        ld_map = launch_defaults(lp)
+        assert isinstance(ld_map.get("chassis_type"), ast.Constant) and ld_map["chassis_type"].value == "", (
+            f"{lp} must default chassis_type to '' so node_params.yaml is the single chassis switch"
+        )
+    for lp in (mujoco_launch, mujoco_2027_launch, mujoco_rmul_launch):
+        ld_map = launch_defaults(lp)
+        for unshadowed in (
+            "chassis_params_file",
+            "model_file",
+            "wheel_radius",
+            "max_linear_speed",
+            "max_linear_accel",
+            "max_wheel_speed",
+            "max_wheel_acceleration",
+            "max_steer_rate",
+            "max_angular_z",
+            "max_angular_accel",
+            "force_body_yaw_follow",
+            "body_yaw_follow_clearance",
+            "spin_enabled",
+            "spin_rate",
+            "idle_spin_enabled",
+            "idle_spin_rate",
+        ):
+            assert isinstance(ld_map.get(unshadowed), ast.Constant) and ld_map[unshadowed].value == "", (
+                f"{lp} must default {unshadowed} to '' to avoid shadowing custom YAML edits"
+            )
 
     gazebo_dir = workspace / "src/sim/gazebo_simulator/rmu_gazebo_simulator"
     gazebo_launch_text = (gazebo_dir / "launch/ats_gazebo_nav.launch.py").read_text(

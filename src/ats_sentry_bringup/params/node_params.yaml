@@ -1,8 +1,16 @@
-# 参数权威（P3/S1 配置收敛）：本文件是正式实机入口唯一加载的 ROS 参数源。
-# `bringup.launch.py` 与 `rm_navigation_reality_launch.py` 都把它作为 `params_file`
-# 传给串口、行为树与自研导航节点。包内 `*_reality.yaml` 和 behavior example 只保留为
-# 显式传入的兼容/示例资源，不能是正式入口的默认值。`.msg`、`.srv`、`.action` 仍是
-# 接口 schema 的唯一权威。
+# 参数权威（P3/S1 配置收敛）：本文件是正式实机与仿真入口唯一加载的通用 ROS 参数源。
+# `bringup.launch.py`、`real_robot_navigation.launch.py` 与 MuJoCo 仿真入口均加载本文件，
+# 并按下方 `chassis_profile.ros__parameters.chassis_type` 自动叠加同目录车型参数文件：
+#   - "swerve" -> chassis_swerve.yaml（四驱四转舵轮哨兵全部专属参数）
+#   - "omni_x" -> chassis_omni_x.yaml（45° X 型四全向轮哨兵全部专属参数）
+# 只需修改下方唯一一处 `chassis_type` 即可一键切换整条导航与仿真链的底盘模型；
+# 车型专属几何、轴距、轮径、电机角速度、单轮上限、巡航/小陀螺速度与避障净空均独立位于对应 chassis_*.yaml，
+# 不再与通用参数混排，启动文件亦不再用硬编码默认值遮蔽 YAML 编辑。
+# `.msg`、`.srv`、`.action` 仍是接口 schema 的唯一权威。
+
+chassis_profile:
+  ros__parameters:
+    chassis_type: "swerve"              # [string] 底盘模型唯一切换开关："swerve"（四舵轮）或 "omni_x"（45° X 全向轮）
 
 standard_robot_pp_ros2:
   ros__parameters:
@@ -460,20 +468,18 @@ chassis_vel_transform:
     # 速度输入系："body"（默认，MPC 车体系/云台系）或 "world"（按 odom yaw 旋转到车体系）。
     input_velocity_frame: "body"
     # 出口节点只做坐标转换和保护，禁止任何放大：增益恒为 1.0。
-    linear_gain: 1.0
-    angular_gain: 1.0
-    # 按 M3508（9006 rpm 额定, 13.3:1, R=0.0425 m -> 3.014 m/s）向下取整为 3.0 m/s；
-    # 45° 全向轮（omni_x）由 chassis_omni_x.yaml 覆写为 4.0 m/s（M3508 268:17, R=0.0755 m -> 4.517 m/s 向下取整）。
-    max_linear_speed: 3.0
-    max_linear_accel: 2.0
-    max_angular_speed: 3.0
-    max_angular_accel: 2.0
+    # 以下速度/加速度参数均采用 ROS REP-103 车体系（+X 前、+Y 左、+Z 上，逆时针绕 +Z 为正）与国际单位（SI），
+    # 并支持运行期动态参数回调（适配下位机/裁判系统功率限幅）。
+    linear_gain: 1.0                    # [无量纲] 线速度增益（必须为 1.0）
+    angular_gain: 1.0                   # [无量纲] 角速度增益（必须为 1.0）
+    # 车型专属 max_linear_speed / max_linear_accel / max_angular_speed / max_angular_accel
+    # 已独立迁移至 chassis_swerve.yaml 与 chassis_omni_x.yaml（按顶部 chassis_type 自动加载）。
     # 限制大 yaw 反馈进入速度坐标变换的变化率，避免关节角抖动直接变成底盘速度矢量跳变。
-    max_yaw_transform_rate: 3.5
+    max_yaw_transform_rate: 3.5         # [rad/s] 大 yaw 变换最大角速率
     # 旋转前馈延时补偿：大 yaw 旋转时按 theta_comp = theta + omega * delay 补偿串口/执行滞后。
-    yaw_delay_compensation_sec: 0.02
-    yaw_rate_filter_alpha: 0.4
-    max_yaw_rate_for_compensation: 15.0
+    yaw_delay_compensation_sec: 0.02    # [s] 大 yaw 旋转前馈延时补偿
+    yaw_rate_filter_alpha: 0.4          # [无量纲] 大 yaw 角速度一阶低通滤波系数 (0, 1]
+    max_yaw_rate_for_compensation: 15.0 # [rad/s] 前馈补偿允许的最大大 yaw 角速度
     # 若 gimbal_use_base_footprint_odom:=True（gimbal 模式默认），navigation_launch.py 会将其置 false，
     # 避免对已在 base_footprint（底盘系）产出的速度做二次大 yaw 旋转；
     # gimbal_use_base_footprint_odom:=False 时置 true 启用大 yaw 旋转解耦与前馈补偿。
@@ -836,9 +842,7 @@ ats_rog_map:
     # On the unified 5 cm grid, RMUC ramps rise <= 1.7 cm/cell (slope <= 0.24) while central
     # plateau parapet curbs are >= 5.7..6.0 cm vertical steps; 0.052 m + 0.50 slope blocks curbs cleanly.
     odom_layer.surface_max: 0.052
-    # 用户要求各profile使用2027候选门；配置同步不代表H2净空已获证。
-    odom_layer.robot_height: 0.242
-    odom_layer.top_margin: 0.007
+    # 车型专属车高门 odom_layer.robot_height / odom_layer.top_margin 已迁移至 chassis_swerve.yaml / chassis_omni_x.yaml。
     odom_layer.max_ground_slope: 0.50
     odom_layer.base_ground_offset: 0.07
     odom_layer.window_x: 12.0
@@ -909,9 +913,8 @@ ats_rog_map_adapter:
     tf_lookup_timeout_sec: 0.10
     tf_latest_fallback_max_skew_sec: 0.10
     signed_distance_max_m: 2.0
-    footprint_length: 0.581
-    footprint_width: 0.571
-    footprint_safety_margin: 0.02
+    # 车型专属 footprint_length / footprint_width / footprint_safety_margin / robot_unknown_clear_margin
+    # 已迁移至 chassis_swerve.yaml / chassis_omni_x.yaml。
     robot_frame: gimbal_yaw_odom
     robot_unknown_clear_radius: 0.0
     tunnel_free_suppresses_terrain: true
@@ -983,29 +986,20 @@ minco_planner:
     search_clearance_cost_weight: 2.0
     search_clearance_cost_distance: 0.8
     jps_max_expanded_nodes: -1
-    # 统一采用2027配置值；实际准入仍执行矩形足迹/方向与快照安全检查。
-    jps_safe_distance: 0.36
+    # 车型专属 jps_safe_distance / reference_speed / max_velocity / max_acceleration / max_lateral_acceleration /
+    # esdf_obstacle_* / guide_smoothing_min_clearance / esdf_footprint_* 已迁移至 chassis_swerve.yaml / chassis_omni_x.yaml。
     # 优先净空绕路比上限：绕行长度超过最短路 1.5 倍时放弃抬高净空，直接走窄通道。
     clearance_detour_ratio: 1.5
     publish_unsafe_trajectory: false
-    # 舵轮默认按 M3508（9006 rpm 额定, 13.3:1, R=0.0425 m -> 3.014 m/s）向下取整为 3.0 m/s；
-    # 加速度与 MPC / 底盘执行器统一为 2.0 m/s²，消除前馈加速度过冲。
-    reference_speed: 3.0
-    min_segment_time: 0.05
-    sample_spacing: 0.12
-    max_velocity: 3.0
-    max_acceleration: 2.0
-    max_jerk: 12.0
-    max_lateral_acceleration: 2.0
-    corner_turn_threshold_rad: 0.35
+    min_segment_time: 0.05              # [s] 单段轨迹最短时长
+    sample_spacing: 0.12                # [m] 参考轨迹弧长采样间距
+    max_jerk: 12.0                      # [m/s³] 轨迹最大加加速度（Jerk）
+    corner_turn_threshold_rad: 0.35     # [rad] 拐角减速判定转角阈值
     corner_inscribed_ratio: 0.45
     min_corner_radius: 0.20
     max_time_scaling_iterations: 5
     time_scaling_factor: 1.25
     esdf_obstacle_optimization_enabled: true
-    esdf_obstacle_clearance: 0.45
-    esdf_obstacle_trigger_clearance: 0.40
-    esdf_obstacle_target_clearance: 0.45
     esdf_obstacle_max_iterations: 3
     esdf_obstacle_control_point_spacing: 0.30
     guide_control_point_spacing: 0.30
@@ -1013,16 +1007,12 @@ minco_planner:
     guide_smoothing_alpha: 0.5
     guide_smoothing_fidelity: 0.02
     guide_smoothing_max_deviation: 0.50
-    guide_smoothing_min_clearance: 0.44
     esdf_obstacle_max_step: 0.10
     esdf_obstacle_max_deviation: 0.35
     esdf_obstacle_trust_region: 0.10
     esdf_obstacle_backtracking_steps: 4
     esdf_obstacle_smoothing_weight: 0.25
     esdf_footprint_optimization_enabled: true
-    esdf_footprint_clearance: 0.085
-    esdf_footprint_trigger_clearance: 0.083
-    esdf_footprint_target_clearance: 0.085
     esdf_footprint_sample_spacing: 0.10
     # 整条轨迹 MINCO 联合优化（唯一的最终轨迹生成器）：配合上游 C1 净空速度约束与 O2 局部滚动地平线，
     # 10 m 窗口内约 10 段、每段 K=10、边采样 2 点，10 ms 预算内收敛且轨迹顺滑。
@@ -1078,28 +1068,21 @@ minco_planner:
     path_fillet_radius: 0.35
     path_fillet_arc_samples: 3
     yaw_mode: clearance_aware
-    # 用户确认yaw上限3 rad/s、角加速度2 rad/s²，与MPC保持一致。
-    # 5 m/s平移与3 rad/s自旋不能同时任意取满；组合命令继续受逐轮向量限速。
-    yaw_rate_limit: 3.0
-    yaw_acceleration_limit: 2.0
+    # 车型专属 yaw_rate_limit / yaw_acceleration_limit / yaw_narrow_start_hold_length /
+    # wheel_speed_time_scaling_{limit,offset_x,offset_y} 已迁移至 chassis_swerve.yaml / chassis_omni_x.yaml。
     yaw_tangent_symmetry_order: 2
-    yaw_narrow_gap_bridge_time: 1.0
+    yaw_narrow_gap_bridge_time: 1.0     # [s] 窄口桥接时间窗口
     yaw_open_area_mode: minimal_rotation
-    yaw_narrow_start_hold_length: 0.3
-    # 上游与后置同源 C1 净空速度曲线 + 曲率感知窄弯限速：既保持高速顺滑又保护窄口拐角。
-    wheel_speed_time_scaling_limit: 2.85
-    wheel_speed_time_scaling_offset_x: 0.270
-    wheel_speed_time_scaling_offset_y: 0.270
-    wheel_speed_time_scaling_change_rate: 1.0
-    narrow_turn_speed_limit: 1.2
-    narrow_turn_clearance: 0.55
-    narrow_turn_yaw_rate_threshold: 0.2
-    clearance_speed_min: 0.80
-    clearance_speed_low: 0.43
-    clearance_speed_high: 0.75
-    narrow_clearance_enter: 0.65
-    narrow_clearance_exit: 0.80
-    terminal_yaw_sample_period: 0.10
+    wheel_speed_time_scaling_change_rate: 1.0  # [1/s] 时间缩放平滑变化率
+    narrow_turn_speed_limit: 1.2               # [m/s] 窄通道转弯限速
+    narrow_turn_clearance: 0.55                # [m] 窄通道转弯判定净空
+    narrow_turn_yaw_rate_threshold: 0.2        # [rad/s] 窄弯角速度触发阈值
+    clearance_speed_min: 0.80                  # [m/s] 净空速度曲线最低速度
+    clearance_speed_low: 0.43                  # [m] 净空速度曲线下拐点净空
+    clearance_speed_high: 0.75                 # [m] 净空速度曲线上拐点净空
+    narrow_clearance_enter: 0.65               # [m] 进入窄区净空迟滞阈值
+    narrow_clearance_exit: 0.80                # [m] 离开窄区净空迟滞阈值
+    terminal_yaw_sample_period: 0.10           # [s] 末端原地转向采样步长
     yaw_tunnel_enabled: true
     yaw_tunnel_yaw_offset: 0.0
     yaw_tunnel_clearance_enter: 0.45
@@ -1129,26 +1112,21 @@ minco_planner:
     sidestep_max_tries: 8
     sidestep_accept_clearance_m: 0.08
     sidestep_min_improvement_m: 0.03
-    chassis_type: "swerve"
-    footprint_length: 0.581
-    footprint_width: 0.571
-    footprint_safety_margin: 0.02
+    # 车型专属 chassis_type / footprint_{length,width,safety_margin} / spin_rate / spin_min_rate / spin_angular_accel
+    # 已迁移至 chassis_swerve.yaml / chassis_omni_x.yaml。
     swept_max_corner_step_cells: 0.5
     adaptive_lipschitz_swept_enabled: true
     swept_min_corner_step_m: 0.01
     body_yaw_follow_clearance: 0.55
     force_body_yaw_follow: false
-    # 小陀螺参数：有图、无图建图与实车统一默认开启（开阔安全区自动自旋，窄区/隧道前自动停旋对齐）。
-    # 注：point.clearance 为矩形足迹外缘净空；0.581x0.571 m 车体旋转 45° 外扩 0.130 m，
-    # 叠加 0.05 m 栅格量化与余量取 0.22 m，既避免自旋角点擦边触发【小陀螺回退】又严格排除
-    # 0.78-0.82 m 隧道（足迹净空 <= 0.11 m）；隧道动态预对齐由 computeDynamicPreAlignDistance 兜底。
-    spin_enabled: true
-    spin_rate: 3.0
-    spin_min_clearance: 0.22
-    spin_align_lookahead: 0.80
-    spin_resume_after: 0.35
-    spin_blend_rate_limit: 2.0
-    spin_angular_accel: 1.5
+    # 小陀螺通用门禁与策略开关（车型专属 spin_rate / spin_min_rate / spin_angular_accel 见 chassis_*.yaml）：
+    # 开阔安全区按“线速度优先 + 轮速余量分配”动态自旋，窄区/隧道前自动停旋对齐，出洞后立即恢复。
+    spin_enabled: true                 # [bool] 行进小陀螺总开关（支持运行期动态调节）
+    spin_min_clearance: 0.16           # [m] 允许自旋的最小矩形足迹外缘净空
+    spin_align_lookahead: 0.80         # [m] 进入窄区/隧道前提前停旋并回正的前瞻弧长
+    spin_resume_after: 0.35            # [m] 驶出窄区/隧道后恢复自旋的安全缓冲弧长（校验下限 >= 0.30 m）
+    spin_blend_rate_limit: 4.0         # [rad/s] 停旋过渡与目标回正阶段的角速度上限
+    spin_keep_at_open_goal: true       # [bool] 开阔终点保持末段自旋并无缝衔接静态小陀螺（窄区/隧道/无先验前沿终点仍停旋对齐）
     # 终端原地转向重定位、擦边单调脱困、局部碰撞修复与目标位姿容差域准入（均通过同一套零冲突矩形足迹门禁）。
     terminal_yaw_relocation_enabled: true
     terminal_yaw_relocation_max_candidates: 6
@@ -1245,9 +1223,7 @@ ats_goal_manager:
     replan_stall_timeout_sec: 4.0
     replan_min_interval_sec: 2.0
     max_consecutive_replans: 2
-    footprint_length: 0.581
-    footprint_width: 0.571
-    footprint_safety_margin: 0.02
+    # 车型专属 footprint_{length,width,safety_margin} 与 idle_spin_rate 已迁移至 chassis_swerve.yaml / chassis_omni_x.yaml。
     # 擦边脱困、接触保持与无可执行计划看门狗预算（实机与仿真统一口径）。
     ego_blocked_escape_enabled: true
     ego_blocked_escape_timeout_sec: 2.0
@@ -1256,6 +1232,10 @@ ats_goal_manager:
     contact_hold_enabled: true
     contact_hold_max_depth: 0.12
     contact_hold_max_sec: 1.5
+    # 静态小陀螺通用开关与净空门限（车型专属 idle_spin_rate 见 chassis_swerve.yaml / chassis_omni_x.yaml）：
+    # 空旷待机与开阔终点到达后原地自旋；窄区、隧道、急停、取消、故障、定位非 TRACKING、地图过期或手动接管时严格零速。
+    idle_spin_enabled: true            # [bool] 空旷待机/到达开阔终点原地小陀螺开关（支持运行期动态调节）
+    idle_spin_min_clearance: 0.02      # [m] 原地 360° 旋转额外净空（叠加 footprint_safety_margin）
 
 
 cmd_vel_arbiter:
@@ -1303,9 +1283,9 @@ ats_swerve_mpc:
     planning_snapshot_topic: /rog_map_adapter/planning_snapshot
     require_planning_snapshot: true
     planning_snapshot_timeout_sec: 5.0
-    footprint_length: 0.581
-    footprint_width: 0.571
-    footprint_safety_margin: 0.02
+    # 车型专属 footprint_{length,width,safety_margin} / qp_esdf_min_corridor_clearance / chassis_type /
+    # max_{vx,vy,wz,ax,ay,awz} / wheel_* / *_gear_ratio / *_max_angular_velocity / max_wheel_* / max_steer_rate
+    # 已统一迁移至 chassis_swerve.yaml 与 chassis_omni_x.yaml。
     emergency_stop_timeout: 0.5
     frame_id: odom
     # 实时控制频率（50 Hz / 20 ms），与预测离散步长 dt 解耦；首步执行器增量约束与
@@ -1342,7 +1322,7 @@ ats_swerve_mpc:
     qp_esdf_corridor_enabled: true
     qp_esdf_corridor_clearance: 0.50
     qp_esdf_reference_margin: 0.015
-    qp_esdf_min_corridor_clearance: 0.3305
+    # 车型专属 qp_esdf_min_corridor_clearance 见 chassis_swerve.yaml / chassis_omni_x.yaml。
     # 代价权重按 O(1) 尺度统一归一化（与 state/control 权重同比例缩放，最优控制解数学等价），
     # 避免 ||q||_inf 过大放大 OSQP 未缩放对偶残差与 ADMM 迭代次数；ESDF 松弛惩罚高于多步横迹权重，防止高速切凸角擦墙。
     qp_esdf_slack_linear_weight: 12.0
@@ -1373,32 +1353,14 @@ ats_swerve_mpc:
     contour_weight: 6.0
     terminal_weight: [4.0, 4.0, 1.0]
     control_weight: [0.012, 0.012, 0.008]
-    # 转角段提高 wz 增量惩罚，抑制相邻周期角速度突变；与 yaw_acceleration_limit 同步为 2.0。
+    # 转角段提高 wz 增量惩罚，抑制相邻周期角速度突变。
     control_delta_weight: [0.040, 0.040, 0.060]
     actuator_lag_tau_sec: 0.025
     actuator_delay_sec: 0.010
-    max_vx: 3.0
-    max_vy: 3.0
-    max_wz: 3.0
-    max_ax: 2.0
-    max_ay: 2.0
-    # 角加速度上限收紧，给舵轮和底盘执行器留出转角跟踪余量。
-    max_awz: 2.0
-    wheel_base_x: 0.270
-    wheel_base_y: 0.270
-    chassis_type: "swerve"
-    wheel_radius: 0.0425
-    drive_gear_ratio: 13.3
-    steer_gear_ratio: 1.0
-    # 实车舵轮电机包络：轮电机 M3508（额定 9006 rpm / 空载 9256 rpm, 13.3:1, R=0.0425 m -> 3.014~3.097 m/s）向下取整 3.0 m/s；
-    # 舵电机 GM6020（额定 132 rpm / 空载 320 rpm, 1:1 导电滑环连续旋转 -> 13.82 rad/s）向下取整 13.0 rad/s。
-    motor_max_rpm: 9006.0
-    steer_max_rpm: 132.0
-    actuator_redundancy: 1.0
-    max_wheel_speed: 3.0
-    # 单轮滚速加速度与底盘质心加速度（max_ax/ay=2.0）解耦，覆盖小陀螺平移下的单轮周期速度调制。
-    max_wheel_acceleration: 16.0
-    max_steer_rate: 13.0
+    # 车型专属运动学与执行器包络（chassis_type、max_vx/vy/wz、max_ax/ay/awz、wheel_base_x/y、wheel_radius、
+    # drive/steer_gear_ratio、motor/steer_max_angular_velocity、actuator_redundancy、max_wheel_speed/acceleration、
+    # max_steer_rate）已全部独立迁移至 chassis_swerve.yaml 与 chassis_omni_x.yaml。
+    idle_spin_min_clearance: 0.02       # [m] 静态小陀螺（MODE_IDLE_SPIN）原地 360° 额外安全净空（叠加 footprint_safety_margin）
     clamp_bisection_iterations: 20
     warm_start_blend_ratio: 0.5
     terminal_stop_speed_threshold: 0.05

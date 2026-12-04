@@ -779,10 +779,15 @@ def run(args):
     if fixture_case:
         parameters["minco_planner"]["ros__parameters"]["map_commit_trace_enabled"] = True
         parameters["ats_rog_map"]["ros__parameters"]["map_update_trace_enabled"] = True
-    chassis_type = getattr(args, "chassis_type", "swerve")
+    chassis_type = (getattr(args, "chassis_type", "") or "").strip().lower()
     for item in args.launch_arg:
         if item.startswith("chassis_type:="):
             chassis_type = item.split(":=", 1)[1].strip().lower()
+    cfg_chassis = ((parameters.get("chassis_profile") or {}).get("ros__parameters") or {}).get("chassis_type", "")
+    chassis_type = chassis_type or str(cfg_chassis).strip().lower()
+    if chassis_type not in ("swerve", "omni_x"):
+        raise RuntimeError(f"Unsupported chassis_type: {chassis_type!r}")
+    parameters.setdefault("chassis_profile", {}).setdefault("ros__parameters", {})["chassis_type"] = chassis_type
     extra, scene = prepare_scene(profile, directory, fixture=fixture_case,
                                  barrier=args.case == "no_path", chassis_type=chassis_type)
     parameter_path = directory / "params.yaml"
@@ -966,21 +971,16 @@ def main():
     parser.add_argument("--max-goals", type=int, default=0)
     parser.add_argument("--post-route-case", choices=("obstacle_latency", "dynamic_save", "obstacle_and_dynamic"),
                         help="run physical fixture evidence after completing the selected route")
-    parser.add_argument("--case", choices=("route", "point_lio_restart", "adapter_lease",
-                                          "b2_detour", "obstacle_latency",
-                                          "dynamic_save", "unsafe", "service_timeout", "unknown",
-                                          "no_path", "correction_0.05", "correction_0.15",
-                                          "correction_0.30"), default="route")
-    parser.add_argument("--waypoint-tolerance-m", type=float, default=WAYPOINT_TOLERANCE_M,
-                        help="truth error limit for intermediate route points (0.08 reproduces the old gate)")
-    parser.add_argument("--final-tolerance-m", type=float, default=FINAL_TOLERANCE_M,
-                        help="truth error limit for the last point and the reload first goal")
+    parser.add_argument("--case", choices=("route", "point_lio_restart", "adapter_lease", "b2_detour",
+                                          "obstacle_latency", "dynamic_save", "unsafe", "service_timeout", "unknown",
+                                          "no_path", "correction_0.05", "correction_0.15", "correction_0.30"), default="route")
+    parser.add_argument("--waypoint-tolerance-m", type=float, default=WAYPOINT_TOLERANCE_M, help="intermediate truth error limit")
+    parser.add_argument("--final-tolerance-m", type=float, default=FINAL_TOLERANCE_M, help="final/reload truth error limit")
     parser.add_argument("--waypoint-control-tolerance-m", type=float, default=0.0,
-                        help="explicit intermediate control/admission radius, 0 uses server defaults; "
-                             "final/reload goals always use defaults; independent truth gates unchanged")
+                        help="intermediate control/admission radius (0 uses defaults); truth gates unchanged")
     parser.add_argument("--latency-p95-limit-ms", type=float, default=250.0, help="obstacle visibility p95 limit")
     parser.add_argument("--startup-timeout", type=float, default=180.0)
-    parser.add_argument("--chassis-type", choices=("swerve", "omni_x"), default="swerve", help="chassis profile")
+    parser.add_argument("--chassis-type", choices=("", "swerve", "omni_x"), default="", help="empty reads node_params.yaml")
     parser.add_argument("--launch-arg", action="append", default=[])
     args = parser.parse_args()
     if args.post_route_case and (args.case != "route" or args.reload or args.prior):

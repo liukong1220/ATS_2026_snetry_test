@@ -53,14 +53,57 @@ def make_fixture_scene(source, target):
 _MODEL_CACHE = {}
 
 
+def _build_ground_only_model(model_path):
+    """Compile a lightweight MuJoCo model containing only world hfield/plane ground geoms.
+
+    Avoids loading the full 100k-triangle visual mesh and 12k static boxes (>1.2 GB RAM,
+    ~15 s) inside the acceptance probe while the full simulation + LiDAR + GICP are running.
+    """
+    import mujoco
+
+    path = Path(model_path).resolve()
+    raw = path.read_bytes().decode()
+    root = ET.fromstring(re.sub(r"<!--.*?-->", "", raw, flags=re.S))
+    world = root.find("worldbody")
+    if world is None:
+        return mujoco.MjModel.from_xml_path(str(path))
+    ground_geoms = [
+        g for g in world.findall("geom")
+        if g.get("type") in ("hfield", "plane")
+    ]
+    if not ground_geoms:
+        return mujoco.MjModel.from_xml_path(str(path))
+    needed_hfields = {
+        g.get("hfield") for g in ground_geoms if g.get("type") == "hfield" and g.get("hfield")
+    }
+    mini = ET.Element("mujoco", model="ground_probe")
+    if needed_hfields:
+        asset_src = root.find("asset")
+        asset_dst = ET.SubElement(mini, "asset")
+        if asset_src is not None:
+            for hf in asset_src.findall("hfield"):
+                if hf.get("name") in needed_hfields:
+                    copied = ET.fromstring(ET.tostring(hf, encoding="unicode"))
+                    if "file" in copied.attrib:
+                        copied.set("file", str((path.parent / copied.get("file")).resolve()))
+                    asset_dst.append(copied)
+    wb_dst = ET.SubElement(mini, "worldbody")
+    for g in ground_geoms:
+        copied = ET.fromstring(ET.tostring(g, encoding="unicode"))
+        copied.attrib.pop("material", None)
+        copied.attrib.pop("class", None)
+        wb_dst.append(copied)
+    return mujoco.MjModel.from_xml_string(ET.tostring(mini, encoding="unicode"))
+
+
 def preload_fixture_model(model_path):
-    """Load and cache MuJoCo model/data once so runtime fixture placement is <1 ms."""
+    """Load and cache lightweight ground-only MuJoCo model/data once (<50 ms, <20 MB)."""
     import mujoco
 
     key = str(Path(model_path).resolve())
     cached = _MODEL_CACHE.get(key)
     if cached is None:
-        model = mujoco.MjModel.from_xml_path(key)
+        model = _build_ground_only_model(key)
         data = mujoco.MjData(model)
         mujoco.mj_forward(model, data)
         cached = (model, data)
