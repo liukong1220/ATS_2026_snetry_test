@@ -1,6 +1,6 @@
 # 2027 导航验证方案：基地到基地、隧道与对称点速度
 
-更新日期：2026-11-28。本文件是 RMUC 2027 仿真导航验收的唯一任务坐标、执行入口与当前状态账本。
+更新日期：2026-12-04。本文件是 RMUC 2027 仿真导航验收的唯一任务坐标、执行入口与当前状态账本。
 
 - 默认仿真入口为有图模式：`rmuc_2027_mujoco.launch.py` 默认 `slam:=false`，加载 `src/ats_sentry_bringup/map/rmuc_2027.yaml` 与 `pcd/rmuc_2027.pcd`；唯一 MPC 求解器为 `OSQP v1.0.0 SQP-RTI`（`solver_mode:=qp`）。
 - 无先验建图测试显式传 `slam:=true`（`scripts/s3_mujoco_acceptance.py` 加 `--mapless`），PGM 和 PCD 输入置空，两种模式分开记录。
@@ -145,15 +145,32 @@ python3 scripts/s3_mujoco_acceptance.py \
 | **Stage A B1 (`swerve`)** (`swerve_stageA_b1_d187`) | `rmuc_2027_tunnels --prior rmuc_2027 --route base_to_base --case route --chassis-type swerve` | **通过（`minco_planner` 末次 `narrow_start_hold` 微调前）** | `1/1` 到达，里程 `27.04 m`，`sim_s=36.39 s`，末点真值误差 **`0.0061 m`**（停后 `0.0144 m`），峰值 `2.676 m/s`，`max_abs_lateral_error=0.1615 m`（较 6B-3 `0.193 m` 下降），`q1=yes`/`q2=no`，**`contact=0`（`passed`）**，`qp_diag=0`，`sat_warn=7` |
 | **Stage B mapless 起步验证 (`omni_x`)** (`omni_stageB_obs_dyn_d191`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic --chassis-type omni_x` | **首目标通过；Goal 2 进行中 300 s 超时中止（未完成全用例）** | 终态二进制验证 `robot_unknown_clear_margin=0.18` 修复右侧 45° 雷达 mapless 起步：Goal 1 到达 **`0.0377 m`**（`sim_s=15.60 s`），Goal 2 正常推进至 `sim_s=25.1 s` 时触达 300 s 壳超时；`obstacle_latency` 与 `dynamic_save` 待下一轮放宽超时完整复验 |
 
-### 5.5 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
+### 5.5 Wave 6B-4 阶段二收尾实测与配置收口（2026-12-04）
+
+2026-12-04 完成全链路小陀螺闭环（`MODE_IDLE_SPIN=2` 空旷原地自旋、线速度优先旋转平移、修复 `minco_planner_recovery_commit.cpp` 隧道内重规划出洞恢复自旋、过隧道对齐停转；窄区/隧道/急停/故障严格零速）、MCU `±8.0 rad/s` 小陀螺包络（`max_wz=8.0`、`max_awz=6.0`、`spin_rate=6.0`、`idle_spin_rate=7.0(swerve)/8.0(omni_x)`、`max_wheel_acceleration=26.0`）、裁判系统功率限制运行时热更新回调（`minco_planner`/`ats_goal_manager`/`ats_swerve_mpc`/`ats_cmd_vel_arbiter`/`sentry_chassis_vel_transform`）、全套 SI 单位与 ROS 坐标系注释、MuJoCo 胶囊 LiDAR 解析加速（79×）与坡道主动制动保持，以及单开关零覆盖配置重构（`node_params.yaml` 顶部 `chassis_profile.chassis_type` 为唯一默认开关，`chassis_swerve.yaml`/`chassis_omni_x.yaml` 严格键对称分离，全部 launch 默认 `""` 经 `OpaqueFunction` 读取 YAML 且仅在 CLI 非空时覆写）。本阶段按用户指令收尾提交，以下区分“YAML/launch 重构前实况 MuJoCo 闭环”与“YAML/launch 重构后静态/离线验证”：
+
+| 批次 | 入口与用例 | 结果 | 关键实测指标与边界 |
+| --- | --- | --- | --- |
+| **Stage A B1 (`omni_x`)** (`omni_stageA_b1_d181`) | `rmuc_2027_tunnels --prior rmuc_2027 --route base_to_base --case route --chassis-type omni_x` | **通过（YAML 重构前）** | `1/1` 到达，末点真值 **`0.0088 m`**（停后 `0.0036 m`），`v_max=3.311 m/s`，出洞后 `|wz|_max=5.490 rad/s`，无缝切入 `MODE_IDLE_SPIN`（`|wz|_med=8.017 rad/s`），**`contact=0`** |
+| **Stage A B2 (`omni_x`)** (`omni_stageA_b2_d179`) | `rmuc_2027_tunnels --prior rmuc_2027 --route base_to_base --case b2_detour --chassis-type omni_x` | **通过（YAML 重构前）** | 在线实体箱绕行到达，末点真值 **`0.0243 m`**，**`contact=0`** |
+| **Stage A V1 (`omni_x`)** (`omni_stageA_v1_d180`) | `rmuc_2027_tunnels --prior rmuc_2027 --route symmetry_speed --case route --chassis-type omni_x` | **通过（YAML 重构前）** | 末点真值 **`0.0047 m`**，**`contact=0`** |
+| **Stage A T1 (`omni_x`)** (`omni_stageA_t1_d182`) | `rmuc_2027_tunnels --prior rmuc_2027 --route tunnel_b_roundtrip --case route --waypoint-control-tolerance-m 0.08 --chassis-type omni_x` | **通过（YAML 重构前）** | `13/13` 到达，末点真值 **`0.0091 m`**，**`contact=0`** |
+| **Stage A T2 (`omni_x`)** (`omni_stageA_t2_d183`) | `rmuc_2027_tunnels --prior rmuc_2027 --route ramp_south --case route --waypoint-control-tolerance-m 0.08 --chassis-type omni_x` | **通过（YAML 重构前）** | `13/13` 到达，末点真值 **`0.0125 m`**，**`contact=0`**（坡道停稳不溜坡） |
+| **Stage A T3 (`omni_x`)** (`omni_stageA_t3_d184`) | `rmuc_2027_tunnels --prior rmuc_2027 --route six_tunnels --case route --waypoint-control-tolerance-m 0.08 --chassis-type omni_x` | **通过（YAML 重构前）** | `42/42` 到达，末点真值 **`0.0226 m`**，**`contact=0`** |
+| **Stage A 独立故障 (`omni_x`)** (`d185`/`d187`/`d188`/`d189`) | `unknown`、`unsafe`、`adapter_lease`、`point_lio_restart`（一项一独立 domain） | **4/4 通过（YAML 重构前）** | 均触发急停三路严格零速（不触发 `MODE_IDLE_SPIN`）且恢复后旧参考不复活；Stage A `no_path` 待下一轮补跑 |
+| **Stage B `small_10x10` `no_path` (`omni_x`)** (`d190`) | `small_10x10 --mapless --case no_path --chassis-type omni_x` | **通过（YAML 重构前）** | `passed=True`，`stop_wall_s=5.702 s`，三路零速无原地自旋 |
+| **Stage A B1 (`swerve`)** (`swerve_stageA_b1_d174`) | `rmuc_2027_tunnels --prior rmuc_2027 --route base_to_base --case route --chassis-type swerve` | **通过（YAML 重构前）** | 末点真值 **`0.0188 m`**，`7.0 rad/s` 原地自旋闭环，**`contact=0`** |
+| **Stage B `B1_mapless` (`omni_x`)** (`omni_stageB_b1_mapless_d191`) | `rmuc_2027_tunnels --route base_to_base --mapless --case route --chassis-type omni_x` | **未通过（超时，`sim_s=302.84 s`）** | 卡在 `tunnel_B_mirror`（`truth=[12.11, 13.92]`）；已初步定位 `t≈51 s` 起 `final_traversability_grid` 在 `x≈12.6..13.05, y=13.68..13.93` 出现虚假竖条占据（净空压至 `0.250 m < 0.347 m`），引发反复 `planner_transient_failure` 与 `24 s` 前沿禁忌循环，按用户指令转入下一对话修复 |
+| **YAML/launch 单开关重构静态与离线解析校验** | Release 构建 + `validate_navigation_config.py` + `py_compile` + `ros2 launch --show-args` + 离线 `LaunchContext` 测试 | **全部通过（终态代码）** | 验证单改 `node_params.yaml` `chassis_profile.chassis_type` 即可全局切换 `swerve`/`omni_x`、零键泄漏与严格键对称、零 launch 默认值遮蔽用户 YAML 编辑、显式 CLI 覆写生效；全部第一方非驱动源码 `<= 1000` 行；重构后尚未重跑实况 MuJoCo 闭环 |
+
+### 5.6 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
 
 跨 `stageA_T1_d205`、`stageA_B1_d208`、`stageA_V1_d207`、`stageB_rmuc2027_save_d215` 实测：`APE RMSE = 0.0202–0.0784 m`，`APE p95 = 0.0288–0.1732 m`，`RPE-1m = 0.0088–0.0718 m`，`Spin p95 = 0.0294–0.1068 m`，`LIO p95 = 6.32–7.05 ms`。
 
-### 5.6 未通过与未验证总界
+### 5.7 未通过与未验证总界
 
-- **已实现但尚未完成终态全量复验（转入 Wave 6B-4 阶段二）**：
-  1. **全链路小陀螺体验补齐（参考 `全向轮哨兵/过洞效果展示/20260816-153034.mp4`）**：补齐**静态小陀螺**（空旷待机/到达后原地自旋，窄区/隧道/急停/故障严格保持三路零速）、修复**旋转小陀螺平移**中 `minco_planner_recovery_commit.cpp:724` 隧道内重规划跳过后段 `applySpinYaw` 及过早停旋问题，保持**过隧道对齐停转**，并纳入用户新对话提出的纠正项；
-  2. **`ats_rog_map` `dynamic_save` 单格残留修复**（`odom_layer.cpp`）与 **22 点 Phase 2 跨圈 Z 漂移隧道重访封堵修复**（`ground_column.cpp`）均已编码编译，待在下一轮终态单一二进制上实测闭环；
-  3. **双车型终态单一二进制全量复验**：`omni_x` Stage A（`B1/B2/V1/T1/T2/T3` + 5 项独立故障）+ Stage B（`B1_mapless`、`obstacle_and_dynamic` + `--reload`、`small_10x10 --mapless --case no_path`、22 点 `22/22` 零接触）及 `swerve` 回归（`B1/T2/T3`、`obstacle_and_dynamic`）；
-  4. **完整 64 点 S3 `A–K`**、高速 `5 m/s` + `5 rad/s` 小陀螺实车极限参数联调、开窗 RViz/MuJoCo 视觉画面（桌面锁屏未带窗口）、P3 行为树全链集成及实车硬件（含 H2/H3 钻洞）。
+- **待下一轮修复与终态单一二进制复验（转入 Wave 6B-4 阶段三）**：
+  1. **修复 `omni_x` `B1_mapless`（`d191`）`tunnel_B_mirror` 虚假竖条占据**：排查 `ats_rog_map` / `terrain_analysis_ext` 为何在 `t≈51 s` 起于 `x≈12.6..13.05, y=13.68..13.93` 生成竖条占据格（将净空压至 `0.250 m < 0.347 m`）并触发 `24 s` 前沿禁忌死循环；
+  2. **YAML/launch 重构后终态单一二进制全量复验**：补齐 `omni_x` Stage A（`B1/B2/V1/T1/T2/T3` + 5 项独立故障含 `no_path`）与 Stage B（`B1_mapless`、`obstacle_and_dynamic` + `--reload`、`small_10x10 --mapless --case no_path`、22 点 `22/22` 零接触）、`swerve` 回归（`B1/T2/T3`、`obstacle_and_dynamic`）以及运行中 `ros2 param set` 动态限速/加速度实况核验；
+  3. **完整 64 点 S3 `A–K`**、高速 `5 m/s` 换轨与实车极限参数联调、开窗 RViz/MuJoCo 视觉画面（桌面锁屏未带窗口）、P3 行为树全链集成及实车硬件（含 H2/H3 钻洞）。
 - 历史基线保留原则：2025 场景 `q2`、早期 2027 `south` 漂移与未复验的历史兼容项不因场景切换或局部通过自动标为已修复。
