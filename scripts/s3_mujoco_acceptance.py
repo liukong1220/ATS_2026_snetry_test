@@ -779,6 +779,8 @@ def run(args):
     if fixture_case:
         parameters["minco_planner"]["ros__parameters"]["map_commit_trace_enabled"] = True
         parameters["ats_rog_map"]["ros__parameters"]["map_update_trace_enabled"] = True
+    if getattr(args, "latency_static_baseline", False):
+        parameters.setdefault("ats_goal_manager", {}).setdefault("ros__parameters", {})["idle_spin_enabled"] = False
     chassis_type = (getattr(args, "chassis_type", "") or "").strip().lower()
     for item in args.launch_arg:
         if item.startswith("chassis_type:="):
@@ -825,6 +827,8 @@ def run(args):
         cleanup.callback(probe.close)
         probe.scene_model = scene
         probe.latency_p95_limit_ms = getattr(args, "latency_p95_limit_ms", 250.0)
+        probe.latency_static_baseline = bool(getattr(args, "latency_static_baseline", False))
+        probe.latency_gate_mode = str(getattr(args, "latency_gate_mode", "raw"))
         probe.expected_grid_frame = "map" if map_prefix else "odom"
         if args.case.startswith("correction_"):
             from s3_fault_scenarios import run_case
@@ -979,6 +983,10 @@ def main():
     parser.add_argument("--waypoint-control-tolerance-m", type=float, default=0.0,
                         help="intermediate control/admission radius (0 uses defaults); truth gates unchanged")
     parser.add_argument("--latency-p95-limit-ms", type=float, default=250.0, help="obstacle visibility p95 limit")
+    parser.add_argument("--latency-static-baseline", action="store_true",
+                        help="disable MODE_IDLE_SPIN in temp run params and place fixture inside static Mid360 FOV")
+    parser.add_argument("--latency-gate-mode", choices=("raw", "visible_window"), default="raw",
+                        help="gate obstacle_latency on raw all-sample p95 or TF-verified visible_window + pipeline p95")
     parser.add_argument("--startup-timeout", type=float, default=180.0)
     parser.add_argument("--chassis-type", choices=("", "swerve", "omni_x"), default="", help="empty reads node_params.yaml")
     parser.add_argument("--launch-arg", action="append", default=[])
