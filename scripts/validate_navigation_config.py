@@ -202,6 +202,8 @@ def main():
     assert minco["partial_subgoal_only_without_prior"] is True
     assert float(minco["partial_subgoal_min_advance_m"]) >= 0.15
     assert 1 <= int(point_lio["mapping"]["batch_update_size"]) <= 64
+    assert 8 <= int(point_lio["mapping"]["ivox_max_points_per_voxel"]) <= 128
+    assert 0.0 <= float(point_lio["mapping"]["ivox_min_point_dist"]) <= 0.5
     assert point_lio["mapping"]["adaptive_downsample_en"] is True
     assert int(point_lio["mapping"]["max_surf_points"]) >= 200
     assert point_lio["mapping"]["satu_soft_degrade_en"] is True

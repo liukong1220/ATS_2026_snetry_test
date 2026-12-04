@@ -305,6 +305,10 @@ point_lio:
       plane_thr: 0.1                                    # 0.05, the threshold for plane criteria, the smaller, the flatter a plane
       match_s: 81.0
       ivox_grid_resolution: 0.5
+      # 约束单个 0.5 m ivox 体素内点密度（最小欧氏间距 0.10 m、上限 24 点），
+      # 消除长时运行（>350 s）下边界跨格重复插入导致的查表耗时膨胀，同时保留平面拟合精度。
+      ivox_max_points_per_voxel: 24
+      ivox_min_point_dist: 0.10
       batch_update_size: 8
       batch_max_dt_sec: 0.0025
       max_iter: 1
@@ -1235,7 +1239,7 @@ ats_goal_manager:
     # 静态小陀螺通用开关与净空门限（车型专属 idle_spin_rate 见 chassis_swerve.yaml / chassis_omni_x.yaml）：
     # 空旷待机与开阔终点到达后原地自旋；窄区、隧道、急停、取消、故障、定位非 TRACKING、地图过期或手动接管时严格零速。
     idle_spin_enabled: true            # [bool] 空旷待机/到达开阔终点原地小陀螺开关（支持运行期动态调节）
-    idle_spin_min_clearance: 0.02      # [m] 原地 360° 旋转额外净空（叠加 footprint_safety_margin）
+    idle_spin_min_clearance: 0.08      # [m] 原地 360° 旋转额外净空（叠加 footprint_safety_margin，覆盖 5 cm 栅格量化与 ±3.5 cm 高速自旋锚点摆动）
 
 
 cmd_vel_arbiter:
@@ -1360,7 +1364,7 @@ ats_swerve_mpc:
     # 车型专属运动学与执行器包络（chassis_type、max_vx/vy/wz、max_ax/ay/awz、wheel_base_x/y、wheel_radius、
     # drive/steer_gear_ratio、motor/steer_max_angular_velocity、actuator_redundancy、max_wheel_speed/acceleration、
     # max_steer_rate）已全部独立迁移至 chassis_swerve.yaml 与 chassis_omni_x.yaml。
-    idle_spin_min_clearance: 0.02       # [m] 静态小陀螺（MODE_IDLE_SPIN）原地 360° 额外安全净空（叠加 footprint_safety_margin）
+    idle_spin_min_clearance: 0.08       # [m] 静态小陀螺（MODE_IDLE_SPIN）原地 360° 额外安全净空（叠加 footprint_safety_margin）
     clamp_bisection_iterations: 20
     warm_start_blend_ratio: 0.5
     terminal_stop_speed_threshold: 0.05

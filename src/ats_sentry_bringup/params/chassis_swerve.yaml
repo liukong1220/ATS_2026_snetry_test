@@ -36,13 +36,15 @@ minco_planner:
     footprint_width: 0.571              # [m] 车体 Y 方向宽度
     footprint_safety_margin: 0.02       # [m] 规划足迹安全余量
     jps_safe_distance: 0.36             # [m] JPS/混合搜索硬净空半径
-    esdf_obstacle_clearance: 0.45             # [m] ESDF 中心避障目标净空
-    esdf_obstacle_trigger_clearance: 0.40     # [m] ESDF 中心避障触发净空
-    esdf_obstacle_target_clearance: 0.45      # [m] ESDF 中心避障推进净空
-    guide_smoothing_min_clearance: 0.44       # [m] 引导路径平滑最小中心净空
-    esdf_footprint_clearance: 0.085           # [m] 足迹外缘避障净空
-    esdf_footprint_trigger_clearance: 0.083   # [m] 足迹外缘避障触发净空
-    esdf_footprint_target_clearance: 0.085    # [m] 足迹外缘避障目标净空
+    # 舵轮四角轮组位于 (±0.270, ±0.270) m、外缘半径 0.424 m，保持与全向轮一致的避障/足迹优化裕度，
+    # 避免 90° 狭窄折角（如 ramp_bridge_mirror 入口）轮缘擦碰。
+    esdf_obstacle_clearance: 0.465            # [m] ESDF 中心避障目标净空
+    esdf_obstacle_trigger_clearance: 0.42     # [m] ESDF 中心避障触发净空
+    esdf_obstacle_target_clearance: 0.465     # [m] ESDF 中心避障推进净空
+    guide_smoothing_min_clearance: 0.455      # [m] 引导路径平滑最小中心净空
+    esdf_footprint_clearance: 0.095           # [m] 足迹外缘避障净空
+    esdf_footprint_trigger_clearance: 0.092   # [m] 足迹外缘避障触发净空
+    esdf_footprint_target_clearance: 0.095    # [m] 足迹外缘避障目标净空
     # 运动学约束（ROS REP-103 右手坐标系，SI，均支持运行期动态参数回调适配下位机功率限幅）：
     reference_speed: 3.0                      # [m/s] 期望参考巡航线速度（可动态调节）
     max_velocity: 3.0                         # [m/s] 轨迹最大合成线速度（可动态调节）
@@ -73,7 +75,7 @@ ats_swerve_mpc:
     footprint_length: 0.581             # [m] 车体 X 方向长度
     footprint_width: 0.571              # [m] 车体 Y 方向宽度
     footprint_safety_margin: 0.02       # [m] 足迹安全余量
-    qp_esdf_min_corridor_clearance: 0.3305    # [m] QP ESDF 走廊最小半宽净空
+    qp_esdf_min_corridor_clearance: 0.340     # [m] QP ESDF 走廊最小半宽净空
     # 运动学与执行器包络（ROS REP-103 车体系，SI，均支持运行期动态参数回调适配裁判系统功率限幅）。
     max_vx: 3.0                         # [m/s] 车体系 X 轴最大线速度（可动态调节）
     max_vy: 3.0                         # [m/s] 车体系 Y 轴最大线速度（可动态调节）
