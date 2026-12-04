@@ -190,14 +190,31 @@ python3 scripts/s3_mujoco_acceptance.py \
 | **Stage B `obstacle_latency`（自旋开启下）** (`omni_x d117` / `swerve d125`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic` | **未通过（物理自旋盲区根因已量化）** | 路由 `3/3` 到达零接触；当箱体落在斜装 Mid360 可见半球时总延迟为 **`120–232 ms (< 250 ms)`**（首帧云到达 `48–112 ms`、建图投影延迟 `44–113 ms`）；在默认 `MODE_IDLE_SPIN`（`7–8 rad/s`、`0.785–0.90 s/圈`）下箱体落入斜装雷达盲区半球需等待半周旋转（`first_registered_cloud_ms` 达 `360–505 ms`），导致总延迟 `p95=522.2 ms`（`omni_x`）/`639.8 ms`（`swerve`） |
 | **Stage A `T3` (`swerve` 默认开关)** (`final_v3_swerve_stageA_t3_d124`) | `rmuc_2027_tunnels --route six_tunnels --waypoint-control-tolerance-m 0.08`（不传 `--chassis-type`） | **未通过（37/42 到达、5/6 隧道零接触；`t≈355 s` 起 Point-LIO 超实时）** | 前 37 点与 5/6 隧道（`ramp_bridge`/`B`/`south_plate`/`south_plate_mirror`/`B_mirror`）零接触通过；自 `t≈355 s` 起 `swerve` 高位 30° Mid360 致 Point-LIO `ivox` 查表耗时随 360 s 累积由 `7.4 -> 37.6 ms/1k` 膨胀（`wall_ms p95=117.7 / max=161.2 ms > 100 ms`），`/localization` 跌至 `4 Hz` 并伴随 `±15–29 cm` 跳变（`v_loc=0.37–2.18 m/s`），致 Goal 38 速度无法收敛直至 watchdog 中止（转入 Wave 6C 优化 Point-LIO 长时 `ivox` 预算） |
 
-### 5.7 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
+### 5.7 Wave 6C 终态单一二进制收口实测（2026-12-04）
+
+2026-12-04 完成 Point-LIO `IVoxNode` 单体素空间/点数上限（`ivox_min_point_dist=0.10 m`、`ivox_max_points_per_voxel=24`）与 `thread_local` 候选复用、`ats_rog_map` Stage A 3D 倾角高程补偿 + `kTunnelFree` 顶板单向钳位 + 建图 10 m 射线截断与稳定自由格直通更新、`minco_planner_recovery_commit.cpp` 窄区起步原地转向重定位与近起点（`<= 0.35 m`）冲突脱困、`ats_swerve_mpc_control.cpp` `braking_from_idle_spin_` 精准门控与 `swerve` 坡道静滞安全微扰、`ats_goal_manager` 临界台沿 `idle_spin_unsafe_latch_xy_` 防抖重入、`chassis_swerve.yaml` 净空对齐（`0.465/0.340 m`）、`node_params.yaml` `idle_spin_min_clearance=0.08 m`，以及 `s3_fault_fixture_helpers.py`/`s3_mujoco_acceptance.py` 基于实时 `front_mid360` TF 与 100 ms 扫描窗的 FOV 分类及 `--latency-static-baseline`/`--latency-gate-mode`。全部改动第一方非驱动 C++ 源码 `<= 1500` 行，静态门禁（Release 构建、`validate_navigation_config.py`、`py_compile`、`ros2 launch --show-args`、各仓 `git diff --check`）全过。以下为 Wave 6C 实测记录（除 GUI 项外均为无窗口 `USE_RVIZ=false USE_MUJOCO_VIEWER=false`；`swerve` 项均不传 `--chassis-type` 验证单开关默认配置）：
+
+| 批次 | 入口与用例 | 结果 | 关键实测指标与边界 |
+| --- | --- | --- | --- |
+| **Stage A `T3` (`swerve` 默认开关)** (`swerve_t3_d174`) | `rmuc_2027_tunnels --route six_tunnels --case route --waypoint-control-tolerance-m 0.08` | **通过（终态二进制 `42/42`）** | **`42/42`** 到达（`77.16 m`，`401.84 s`），末点真值 **`0.0281 m`**（停后 `0.0227 m`），**6/6 隧道全过**，`footprint_gate=0`，**`42/42 nav_tracking`**，**`contact=0`（`passed`）**；Point-LIO 402 s 全程 `wall_ms p50/p95/max=17.67/26.70/28.93 ms`（`ivox_max=24`，原 `117.7/161.2 ms`） |
+| **Stage A `B1` (`swerve` 默认开关)** (`swerve_b1_d171`) | `rmuc_2027_tunnels --route base_to_base --case route` | **通过（终态二进制）** | `1/1` 到达（`26.88 m`，`26.99 s`），末点真值 **`0.0200 m`**（停后 `0.0216 m`），`footprint_gate=0`，`1/1 nav_tracking`，**`contact=0`（`passed`）** |
+| **Stage A `T3` (`omni_x`)** (`omni_stageA_t3_d145`) | `rmuc_2027_tunnels --route six_tunnels --case route --waypoint-control-tolerance-m 0.08 --chassis-type omni_x` | **通过（同批次 `42/42`）** | **`42/42`** 到达（`76.07 m`，`402.95 s`），末点真值 **`0.0222 m`**，**6/6 隧道全过**，`42/42 nav_tracking`，**`contact=0`（`passed`）** |
+| **Stage B 静态基线 `obstacle_and_dynamic` (`swerve` 默认开关)** (`swerve_static_d176`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic --latency-static-baseline` | **通过（终态二进制）** | `3/3` 到达（`0.0182 m`，`3/3 nav_tracking`，`contact=0`）；原始延迟 **`p50/p95/max=184.7/196.8/209.1 ms < 250 ms`**（云后管线 `p50/p95=74.0/96.5 ms`）；**`dynamic_save` `203 pts/50 cells -> 0/0`** |
+| **Stage B 静态基线 `obstacle_and_dynamic` (`omni_x`)** (`omni_static_d177`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic --latency-static-baseline --chassis-type omni_x` | **通过（终态二进制）** | `3/3` 到达（`0.0189 m`，`3/3 nav_tracking`，`contact=0`）；原始延迟 **`p50/p95/max=178.9/194.5/201.6 ms < 250 ms`**（云后管线 `p50/p95=71.1/76.0 ms`）；**`dynamic_save` `92 pts/26 cells -> 0/0`** |
+| **Stage B 自旋分项 `obstacle_and_dynamic` (`swerve` `7 rad/s`)** (`swerve_spin_d170`) | `rmuc_2027 --mapless --max-goals 3 --post-route-case obstacle_and_dynamic --latency-gate-mode visible_window` | **通过（终态二进制）** | `3/3` 到达（`0.0176 m`，`3/3 nav_tracking`，`contact=0`）；视野窗 **`vis(n=6) p50/p95=140.3/234.0 ms < 250 ms`**（`vis_pipe p50/p95=42.4/125.1 ms`）、盲区半球 `blind(n=14) p95=536.2 ms`（`first_cloud p95=353.6 ms`）；**`dynamic_save` `106/26 -> 0/0`** |
+| **高速冲刺 + 中途动态插箱换轨 (`omni_x`)** (`highspeed_omni_5mps_d155`) | 运行时 `SetParametersAtomically` 设 `5.0 m/s / 4.0 m/s²`（物理 XML 未改） | **通过（`5 m/s` 未触发）** | Phase 1 27 m `B1` `17.55 s` 到达（`0.0129 m`，真值峰值 **`3.965 m/s`**；受未改 XML `ctrlrange=±59.824 rad/s` 上限限制 **`5 m/s` 未触发**）；Phase 2 巡航 **`3.204 m/s`** 中途距前 `3.8 m` 插入 `(20.4, 5.5)` 障碍箱，平滑侧绕 **`1.378 m`**、`min_obs_dist=0.800 m`、`0.0065 m` 到达，**`contact=0`（`passed`）** |
+| **P3 `ats_sentry_behavior` 零 Nav2 全链闭环** (`behavior_p3_d157`) | `ats_sentry_behavior` + 全导航栈 + MuJoCo（`/ats_navigate_to_pose`） | **通过** | 图审计 **`nav2_nodes=[]`、`has_legacy_plan_topic=false`、`has_ats_navigate_action=true`**；Step 1 `NOT_START` 零移动（`0.0047 m`）、Step 2 `RUNNING` 巡逻至 `(6.0, 6.0)`、Step 3 `hp=100` 低血量抢占返补给区 `(3.37, 9.03)`、Step 4 `GAME_OVER` 三路（`/cmd_vel/autonomy_raw`、`/cmd_vel/selected`、`/motion_control`）严格 **`0.0`**，**`contact=0`（`passed`）** |
+| **开窗 RViz + MuJoCo GUI 联合核验** (`gui_verify_d158`) | `DISPLAY=:1` `use_viewer:=true show_viewer:=true use_rviz:=true` | **通过（带窗口）** | `rviz2`（`mujoco_navigation.rviz`，OpenGL 4.6）与 `MuJoCo` 查看器均正常拉起并完成 `/rog_map_adapter/planning_snapshot` 就绪与优雅退出 |
+| **Stage B `B1_mapless` (`omni_x`)** (`omni_b1_mapless_d165`) | `rmuc_2027_tunnels --mapless --route base_to_base --case route --chassis-type omni_x` | **到达与物理零接触通过；`q2` 1 次 6 tick 瞬态 `q3` 翻转** | 末点真值 **`0.0453 m`**（停后 **`0.0545 m`**，验证 `idle_spin_unsafe_latch_xy_` 消除临界台沿自旋漂移），`footprint_gate=0`、`q1=yes`、**`contact=0`（`passed`）**；仅 `tunnel_C` 出现 1 次 6 tick（`0.12 s`、跨 2 快照）`q3` 地图翻转 |
+
+### 5.8 离线 Point-LIO A/B 评估（`scripts/evaluate_lio_frontend_ab.py`）
 
 跨 `stageA_T1_d205`、`stageA_B1_d208`、`stageA_V1_d207`、`stageB_rmuc2027_save_d215` 实测：`APE RMSE = 0.0202–0.0784 m`，`APE p95 = 0.0288–0.1732 m`，`RPE-1m = 0.0088–0.0718 m`，`Spin p95 = 0.0294–0.1068 m`，`LIO p95 = 6.32–7.05 ms`。
 
-### 5.8 未通过与未验证总界
+### 5.9 未通过与未验证总界
 
-- **待下一轮处理（转入 Wave 6C / 7）**：
-  1. **Point-LIO 长时 `ivox` 预算与 `swerve` `T3` `42/42` 闭环**：解决 `swerve` 高位 30° Mid360 长时运行（`> 350 s`）下 Point-LIO `ivox` 每千点查表耗时由 `7.4` 膨胀至 `37.6 ms/1k`（`wall_ms > 100 ms`）的问题（如限制 `IVoxNode` 单体素点数上限或调优 `batch_update_size`），并在终态二进制上补齐 `swerve` `T3` `42/42` 零接触通过；
-  2. **自旋与 `obstacle_latency` 验收口径对齐**：确认斜装单雷达在 `MODE_IDLE_SPIN` 高速自旋下的盲区半周等待（视野内 `120–232 ms < 250 ms`，盲区半周 `~400 ms`）是按视野内管道延迟分项验收，还是在延迟专项中显式关闭/限速原地自旋；
-  3. **高速 `5 m/s` 换轨与实车极限参数联调**、**开窗 RViz/MuJoCo 视觉画面**（当前均未带窗口）、**P3 行为树全链集成**及**实车硬件联调**（含双 yaw 云台标定与 H2/H3 钻洞）。
+- **待下一轮处理（转入 Wave 7 实车联调与可选专项）**：
+  1. **实车硬件联调与双 yaw 云台标定（Wave 7 主线）**：`real_robot_navigation.launch.py` 实车传感器 TF 与速度链现场标定、真实执行器纯滞后辨识、电控串口/视觉联调与 H2/H3 实车钻洞均**未验证**；
+  2. **高速 `5 m/s` 物理段**：未改 XML 执行器 `ctrlrange=±59.824 rad/s` 上限下实测最高 `3.965 m/s`，`5 m/s` 物理段**未触发**；
+  3. **无先验边角稳健性（可选专项）**：`omni_x` `B1_mapless` 终态 `d165` 在 `tunnel_C` 存在 1 次 6 tick 瞬态 `q3` 翻转（零物理接触），64 点全图保存重载 `d121` 存在 561 s 无回环累积漂移致起点 1 格贴障脱困。
 - 历史基线保留原则：2025 场景 `q2`、早期 2027 `south` 漂移与未复验的历史兼容项不因场景切换或局部通过自动标为已修复。
