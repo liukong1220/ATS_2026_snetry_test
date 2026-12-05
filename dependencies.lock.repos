@@ -2,19 +2,19 @@ repositories:
   src/ats_robot_description:
     type: git
     url: git@github.com:liukong1220/ats_robot_description.git
-    version: dea591e53fa0f5f612ef63669a8eddb2cedf34a4
+    version: 347662ddfc89474bec663c99cc9425ce1dd04661
   src/ats_sentry_behavior:
     type: git
     url: git@github.com:liukong1220/ats_sentry_behavior.git
-    version: 6dd7dd166cbc849dcd6d78984c4af709c2333157
+    version: a2458c6fd229c3c350117a338410c346717ef2fd
   src/ats_sentry_nav:
     type: git
     url: git@github.com:liukong1220/ats_sentry_nav.git
-    version: 5ea786eb2e7086b6790db165206fd8dac4f9e0d8
+    version: 70417e06302c6451edf1d013b411409f85cfb73f
   src/ats_sentry_nav/sentry_chassis_vel_transform:
     type: git
     url: git@github.com:liukong1220/sentry_chassis_vel_transform.git
-    version: 486d02afce2be6c00fa3f604a7bfb4e0aadb98f0
+    version: 0a02e6d773c4cb71be0d1b8d0df447d138c4b539
   src/dependencies/BehaviorTree.ROS2:
     type: git
     url: git@github.com:liukong1220/BehaviorTree.ROS2.git
@@ -26,7 +26,7 @@ repositories:
   src/dependencies/rmoss_core:
     type: git
     url: git@github.com:liukong1220/rmoss_core.git
-    version: da601402b4c2d3494c1c0a5959c921684a32af41
+    version: fba1eeba3de30aead7e946f5ff52e9f39afa60d2
   src/dependencies/rmoss_gazebo:
     type: git
     url: git@github.com:liukong1220/rmoss_gazebo.git
@@ -58,31 +58,31 @@ repositories:
   src/sim/ats_mujoco_sim:
     type: git
     url: git@github.com:liukong1220/ats_mujoco_sim.git
-    version: e3d6ea7a5e6161f3d5e861c523710546f973b034
+    version: e3b5f1c97e5eda75387b44a8481a3ac70ed8ec70
   src/sim/gazebo_simulator:
     type: git
     url: git@github.com:liukong1220/rmu_gazebo_simulator.git
-    version: ac2085fcf5e109f9f53d80e5d0661facbe588a6a
+    version: 5fcc7729dccd1326885639b461f9d13e5fafcf2e
   src/sim/loopback_sim:
     type: git
     url: git@github.com:liukong1220/loopback_sim.git
-    version: 493f9259b209ff17c2429fe83ea8712c7011edb2
+    version: a1557ae2fe4cb534ee6387158976c7f5e807bd20
   src/sp_vision25:
     type: git
     url: git@github.com:liukong1220/sp_vision25.git
-    version: a08a9d92cc2a068fcf71bf4e970053ccec3d5680
+    version: ef1b9671ed1d35735202efef342dbc692fa123fc
   src/standard_robot_pp_ros2:
     type: git
     url: git@github.com:liukong1220/standard_robot_pp_ros2.git
-    version: 74296b23baeaaf96f85b0571598aa5df9344f8aa
+    version: 264205f22633f8e97e44065c083334c76b282616
   src/tools/pcd2pgm:
     type: git
     url: git@github.com:liukong1220/pcd2pgm.git
-    version: 30ad57a0cd2248483a7c45684bdb4857a388f11b
+    version: f67c4ae2c68f5568c9013d069543871deb633851
   src/tools/rosbag2_composable_recorder:
     type: git
     url: git@github.com:liukong1220/rosbag2_composable_recorder.git
-    version: 2668cb4e62c57c7c57747931832f67d7d5e79d80
+    version: a29502bfb06188f7baa6a7fb8204716dad7742e4
   src/tools/teleop_gimbal_keyboard:
     type: git
     url: git@github.com:liukong1220/teleop_gimbal_keyboard.git
