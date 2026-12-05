@@ -74,7 +74,7 @@
 | 导航仓库 | `src/ats_sentry_nav` | ROGMap、RC-ESDF、MINCO、Goal Manager、OSQP MPC、Point-LIO、GICP、导航 launch |
 | MuJoCo 仓库 | `src/sim/ats_mujoco_sim` | 仿真模型、传感器桥、CPU/GPU LiDAR、MuJoCo launch、RViz 配置 |
 
-修改前后均运行各仓 `git status --short --branch`。未知修改和未跟踪文件默认属于用户（如用户保留的 `README.md`、`scripts/install_build_dependencies.sh`、`src/sim/ats_mujoco_sim/models/.ats_mujoco_no_walls_r9bi8608.xml`）：
+修改前后均运行各仓 `git status --short --branch`。未知修改和未跟踪文件默认属于用户（如用户本机保留的大体积资料目录 `全向轮哨兵/`、`2027_map/`、`参考/` 等）：
 
 - 避免 `git add -A`、`git add .`；使用显式文件清单 stage；
 - 不删除、不覆盖、不提交无关用户文件及 `log/`；
